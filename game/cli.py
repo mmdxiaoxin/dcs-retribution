@@ -19,6 +19,7 @@ from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.starttype import StartType
 from game.campaignloader import (
+    headless_aircraft_options,
     headless_comms,
     headless_diagnostics,
     headless_flights,
@@ -221,6 +222,19 @@ def parse_args() -> argparse.Namespace:
             aircraft.add_argument("--livery")
             aircraft.add_argument("--livery-set", action=argparse.BooleanOptionalAction)
             aircraft.add_argument("--invalidate-export", action="store_true")
+    for action in ("properties", "pylon-settings"):
+        options = payload_actions.add_parser(action)
+        options.add_argument("--work-dir", required=True, type=Path)
+        options.add_argument("--flight", required=True)
+        options.add_argument("--slot", type=int, default=1)
+        options.add_argument("--invalidate-export", action="store_true")
+        if action == "pylon-settings":
+            options.add_argument("--pylon", required=True, type=int)
+            source = options.add_mutually_exclusive_group()
+            source.add_argument("--file", type=Path)
+            source.add_argument("--reset", action="store_true")
+        else:
+            options.add_argument("--file", type=Path)
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -619,6 +633,15 @@ def main() -> int:
                         lambda game: headless_payload.set_payload(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif (
+                    args.command == "payload"
+                    and args.action in ("properties", "pylon-settings")
+                    and (args.file is not None or getattr(args, "reset", False))
+                ):
+                    result = campaign.edit(
+                        lambda game: headless_aircraft_options.aircraft_options(game, args),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -658,11 +681,14 @@ def main() -> int:
                                 headless_comms.comms_target(game, args)
                             )
                         elif args.command == "payload":
-                            flight = headless_flights.blue_flight(game, args.flight)
-                            if args.action == "options":
-                                result = headless_payload.payload_catalog(game, flight)
+                            if args.action in ("properties", "pylon-settings"):
+                                result = headless_aircraft_options.aircraft_options(game, args)
                             else:
-                                result = headless_payload.loadout_info(flight)
+                                flight = headless_flights.blue_flight(game, args.flight)
+                                if args.action == "options":
+                                    result = headless_payload.payload_catalog(game, flight)
+                                else:
+                                    result = headless_payload.loadout_info(flight)
                         else:
                             result = {
                                 "turn": game.turn,
