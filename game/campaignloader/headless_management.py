@@ -5,6 +5,7 @@ from typing import Any, TypeVar
 from game import Game
 from game.ato.flighttype import FlightType
 from game.ato.launchchecks import packages_starting_before
+from game.coalition import Coalition
 from game.config import RUNWAY_REPAIR_COST
 from game.dcs.groundunittype import GroundUnitType
 from game.ground_forces.combat_stance import CombatStance
@@ -79,18 +80,25 @@ def set_front_line_stance(
 
 
 def blue_squadron(game: Game, squadron_id: str) -> Squadron:
-    for squadron in game.blue.air_wing.iter_squadrons():
+    return squadron_for(game.blue, squadron_id)
+
+
+def squadron_for(coalition: Coalition, squadron_id: str) -> Squadron:
+    for squadron in coalition.air_wing.iter_squadrons():
         if str(squadron.id) == squadron_id:
             return squadron
+    side = coalition.player.name.lower()
     raise ValueError(
-        f"Unknown blue squadron: {squadron_id}. Use 'squadrons list --side blue'."
+        f"Unknown {side} squadron: {squadron_id}. Use 'squadrons list --side {side}'."
     )
 
 
 def describe_squadron(squadron: Squadron) -> dict:
+    preset = squadron.coalition.air_wing.preset_for(squadron)
     return {
         "squadron_id": str(squadron.id),
         "name": squadron.name,
+        "preset": preset.name if preset is not None else None,
         "nickname": squadron.nickname,
         "aircraft": squadron.aircraft.variant_id,
         "base_id": str(squadron.location.id),

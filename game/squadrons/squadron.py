@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import random
 from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Union
@@ -81,6 +82,7 @@ class Squadron:
     purchased_aircraft: int = field(init=False, hash=False, compare=False, default=0)
 
     use_livery_set: bool = False  # if livery-set should be used when present
+    definition: SquadronDef | None = field(default=None, init=False, compare=False, repr=False)
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         if "id" not in state:
@@ -603,7 +605,7 @@ class Squadron:
         game: Game,
     ) -> Squadron:
         squadron_def.claimed = True
-        return Squadron(
+        squadron = Squadron(
             squadron_def.name,
             squadron_def.nickname,
             squadron_def.country,
@@ -611,15 +613,38 @@ class Squadron:
             squadron_def.aircraft,
             max_size,
             squadron_def.livery,
-            squadron_def.livery_set,
+            list(squadron_def.livery_set),
             primary_task,
-            squadron_def.auto_assignable_mission_types,
-            squadron_def.radio_presets,
+            set(squadron_def.auto_assignable_mission_types),
+            {key: list(channels) for key, channels in squadron_def.radio_presets.items()},
             squadron_def.operating_bases,
             squadron_def.female_pilot_percentage,
-            squadron_def.pilot_pool,
+            deepcopy(squadron_def.pilot_pool),
             coalition,
             game.db.flights,
             game.settings,
             base,
         )
+        squadron.definition = squadron_def
+        return squadron
+
+    def apply_definition(self, definition: SquadronDef) -> None:
+        if definition.aircraft != self.aircraft:
+            raise ValueError("The replacement preset must use the same aircraft type.")
+        self.coalition.air_wing.unclaim_squadron_def(self)
+        self.definition = definition
+        definition.claimed = True
+        self.name = definition.name
+        self.nickname = definition.nickname
+        self.country = definition.country
+        self.role = definition.role
+        self.operating_bases = definition.operating_bases
+        self.female_pilot_percentage = definition.female_pilot_percentage
+        self.livery = definition.livery
+        self.livery_set = list(definition.livery_set)
+        self._livery_pool = []
+        self.use_livery_set = bool(self.livery_set)
+        self.radio_presets = {
+            key: list(channels) for key, channels in definition.radio_presets.items()
+        }
+        self.set_auto_assignable_mission_types(definition.auto_assignable_mission_types)

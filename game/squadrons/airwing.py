@@ -17,6 +17,12 @@ if TYPE_CHECKING:
     from game.theater.player import Player
     from ..ato.flighttype import FlightType
     from .squadron import Squadron
+    from .squadrondef import SquadronDef
+
+
+def require_air_wing_adjustments(game: Game) -> None:
+    if game.turn != 0 and not game.settings.enable_air_wing_adjustments:
+        raise ValueError("Enable air-wing adjustments in the campaign settings first.")
 
 
 class AirWing:
@@ -39,14 +45,45 @@ class AirWing:
 
         self.__dict__.update(state)
 
+    def preset_for(self, squadron: Squadron) -> SquadronDef | None:
+        definitions = self.squadron_defs.get(squadron.aircraft, [])
+        if squadron.definition is not None:
+            return next(
+                (definition for definition in definitions if squadron.definition is definition),
+                None,
+            )
+        return next(
+            (
+                definition
+                for definition in definitions
+                if definition.claimed and definition.name == squadron.name
+            ),
+            None,
+        )
+
     def unclaim_squadron_def(self, squadron: Squadron) -> None:
-        if squadron.aircraft in self.squadron_defs:
-            for squadron_def in self.squadron_defs[squadron.aircraft]:
-                if squadron_def.claimed and squadron_def.name == squadron.name:
-                    squadron_def.claimed = False
+        if (definition := self.preset_for(squadron)) is not None:
+            definition.claimed = False
 
     def add_squadron(self, squadron: Squadron) -> None:
-        self.squadrons[squadron.aircraft].append(squadron)
+        self.squadrons.setdefault(squadron.aircraft, []).append(squadron)
+
+    def remove_squadron(self, squadron: Squadron) -> None:
+        squadrons = self.squadrons[squadron.aircraft]
+        squadrons.remove(squadron)
+        if not squadrons:
+            del self.squadrons[squadron.aircraft]
+        self.unclaim_squadron_def(squadron)
+
+    def available_definition(self, aircraft: AircraftType, name: str) -> SquadronDef:
+        matching = [
+            definition
+            for definition in self.squadron_defs.get(aircraft, [])
+            if definition.name == name and not definition.claimed
+        ]
+        if len(matching) != 1:
+            raise ValueError(f"{name} is not a unique available preset for {aircraft}.")
+        return matching[0]
 
     def squadrons_for(self, aircraft: AircraftType) -> Sequence[Squadron]:
         return self.squadrons[aircraft]

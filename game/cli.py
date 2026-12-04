@@ -20,6 +20,7 @@ from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.starttype import StartType
 from game.campaignloader import (
     headless_aircraft_options,
+    headless_airwing,
     headless_comms,
     headless_diagnostics,
     headless_flights,
@@ -34,6 +35,7 @@ from game.campaignloader.airwing_preset import (
     write_air_wing_preset,
 )
 from game.campaignloader.campaign import Campaign
+from game.campaignloader.campaignairwingconfig import DEFAULT_SQUADRON_SIZE
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless_generation import campaign_options
 from game.campaignloader.headless import (
@@ -161,10 +163,36 @@ def parse_args() -> argparse.Namespace:
             repair.add_argument("--base", required=True)
             repair.add_argument("--invalidate-export", action="store_true")
         if name == "squadrons":
+            for action in ("catalog", "add", "remove", "replace"):
+                edit_squadron = group_actions.add_parser(action)
+                edit_squadron.add_argument("--work-dir", required=True, type=Path)
+                edit_squadron.add_argument(
+                    "--side", choices=("blue", "red"), default="blue"
+                )
+                if action != "catalog":
+                    edit_squadron.add_argument(
+                        "--invalidate-export", action="store_true"
+                    )
+                if action == "add":
+                    edit_squadron.add_argument("--aircraft", required=True)
+                    edit_squadron.add_argument("--base", required=True)
+                    edit_squadron.add_argument("--primary-task", required=True)
+                    edit_squadron.add_argument(
+                        "--size", type=int, default=DEFAULT_SQUADRON_SIZE
+                    )
+                    edit_squadron.add_argument("--preset")
+                if action in ("remove", "replace"):
+                    edit_squadron.add_argument("--squadron", required=True)
+                if action == "replace":
+                    edit_squadron.add_argument("--preset", required=True)
             for action in ("show", "configure"):
                 squadron = group_actions.add_parser(action)
                 squadron.add_argument("--work-dir", required=True, type=Path)
                 squadron.add_argument("--squadron", required=True)
+                if action == "show":
+                    squadron.add_argument(
+                        "--side", choices=("blue", "red"), default="blue"
+                    )
                 if action == "configure":
                     squadron.add_argument("--name")
                     squadron.add_argument("--nickname")
@@ -711,6 +739,22 @@ def air_wing_preset(campaign: HeadlessCampaign, args: argparse.Namespace) -> dic
     return campaign.edit(replace, invalidate_export=args.invalidate_export)
 
 
+def edit_squadron_formation(game: Game, args: argparse.Namespace) -> dict:
+    coalition = game.coalition_for(Player[args.side.upper()])
+    if args.action == "add":
+        return headless_airwing.add_squadron(
+            coalition,
+            args.aircraft,
+            args.base,
+            headless_flights.flight_task(args.primary_task),
+            args.size,
+            args.preset,
+        )
+    if args.action == "replace":
+        return headless_airwing.replace_squadron(coalition, args.squadron, args.preset)
+    return headless_airwing.remove_squadron(coalition, args.squadron)
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -796,6 +840,15 @@ def main() -> int:
                 elif args.command == "bases" and args.action == "repair-runway":
                     result = campaign.edit(
                         lambda game: headless_management.repair_runway(game, args.base),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "squadrons" and args.action in (
+                    "add",
+                    "replace",
+                    "remove",
+                ):
+                    result = campaign.edit(
+                        lambda game: edit_squadron_formation(game, args),
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "squadrons" and args.action == "configure":
@@ -918,9 +971,16 @@ def main() -> int:
                             result = headless_management.procurement_catalog(
                                 game, args.base
                             )
+                        elif args.command == "squadrons" and args.action == "catalog":
+                            result = headless_airwing.squadron_catalog(
+                                game.coalition_for(Player[args.side.upper()])
+                            )
                         elif args.command == "squadrons" and args.action == "show":
                             result = headless_management.describe_squadron(
-                                headless_management.blue_squadron(game, args.squadron)
+                                headless_management.squadron_for(
+                                    game.coalition_for(Player[args.side.upper()]),
+                                    args.squadron,
+                                )
                             )
                         elif args.command == "squadrons" and args.action == "pilots":
                             result = headless_management.squadron_roster(

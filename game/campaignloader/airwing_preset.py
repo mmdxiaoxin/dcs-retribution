@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from game.squadrons.airwing import AirWing
+from game.squadrons.airwing import AirWing, require_air_wing_adjustments
 
 from .campaignairwingconfig import CampaignAirWingConfig, SquadronConfig
 
@@ -23,7 +23,8 @@ def write_air_wing_preset(
     for squadron in coalition.air_wing.iter_squadrons():
         airport = squadron.location.dcs_airport
         key = squadron.location.full_name if airport is None else airport.id
-        names = coalition.air_wing.squadron_defs.get(squadron.aircraft, [])
+        preset = coalition.air_wing.preset_for(squadron)
+        name = preset.name if preset is not None else squadron.aircraft.variant_id
         entry = {
             "primary": squadron.primary_task.value,
             "secondary": sorted(
@@ -31,13 +32,7 @@ def write_air_wing_preset(
                 for task in squadron.auto_assignable_mission_types
                 if task != squadron.primary_task
             ),
-            "aircraft": [
-                (
-                    squadron.name
-                    if any(definition.name == squadron.name for definition in names)
-                    else squadron.aircraft.variant_id
-                )
-            ],
+            "aircraft": [name],
             "aircraft_type": squadron.aircraft.variant_id,
             "size": squadron.max_size,
             "name": squadron.name,
@@ -122,8 +117,7 @@ def read_air_wing_preset(path: Path, coalition: Coalition) -> CampaignAirWingCon
 
 def import_air_wing_preset(path: Path, coalition: Coalition) -> None:
     game = coalition.game
-    if game.turn != 0 and not game.settings.enable_air_wing_adjustments:
-        raise ValueError("Enable air-wing adjustments in the campaign settings first.")
+    require_air_wing_adjustments(game)
     config = read_air_wing_preset(path, coalition)
     expected = sum(map(len, config.by_location.values()))
     previous = coalition.air_wing
