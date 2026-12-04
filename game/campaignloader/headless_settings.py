@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Any
 
 from game import Game
+from game.plugins import LuaPluginManager
 from game.settings import (
     BooleanOption,
     BoundedFloatOption,
@@ -50,23 +51,56 @@ def setting_value(name: str, description: OptionDescription, value: Any) -> Any:
     raise ValueError(f"Invalid value for {name}: {value!r}.")
 
 
-def apply_settings(game: Game, values: Any) -> dict:
-    if not isinstance(values, dict) or not values:
-        raise ValueError("Settings must be a nonempty JSON object.")
+def apply_options(settings: Settings, values: dict) -> bool:
     descriptions = {
         field.name: field.metadata[SETTING_DESCRIPTION_KEY]
-        for field in fields(game.settings)
+        for field in fields(settings)
         if SETTING_DESCRIPTION_KEY in field.metadata
     }
     edits = {}
     for name, value in values.items():
+        if name == "plugins":
+            apply_plugins(settings, value)
+            continue
         if name not in descriptions:
             raise ValueError(f"Unknown campaign setting: {name}.")
         edits[name] = setting_value(name, descriptions[name], value)
     for name, value in edits.items():
-        setattr(game.settings, name, value)
-    if any(descriptions[name].causes_expensive_game_update for name in edits):
+        setattr(settings, name, value)
+    return any(descriptions[name].causes_expensive_game_update for name in edits)
+
+
+def apply_plugins(settings: Settings, values: Any) -> None:
+    if not isinstance(values, dict):
+        raise ValueError("Plugin settings must be a JSON object.")
+    plugins = LuaPluginManager.plugins()
+    toggles = {plugin.identifier for plugin in plugins}
+    options = {option.identifier: option for plugin in plugins for option in plugin.options}
+    for name, value in values.items():
+        option = options.get(name)
+        if name in toggles and type(value) is bool:
+            settings.set_plugin_option(name, value)
+        elif option is not None and (
+            (type(option.value) is bool and type(value) is bool)
+            or (
+                type(option.value) in (int, float)
+                and type(value) in (int, float)
+                and (type(option.value) is float or type(value) is int)
+                and option.min <= value <= option.max
+            )
+        ):
+            settings.set_plugin_option(name, value)
+        else:
+            raise ValueError(f"Unknown or invalid plugin setting: {name}.")
+
+
+def apply_settings(game: Game, values: Any) -> dict:
+    if not isinstance(values, dict) or not values:
+        raise ValueError("Settings must be a nonempty JSON object.")
+    if apply_options(game.settings, values):
         game.compute_threat_zones(GameUpdateEvents())
     return {
-        "settings": {name: Settings.default_json(value) for name, value in edits.items()}
+        "settings": {
+            name: Settings.default_json(getattr(game.settings, name)) for name in values
+        }
     }

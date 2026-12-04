@@ -26,6 +26,7 @@ from game.campaignloader import (
 )
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
+from game.campaignloader.headless_generation import campaign_options
 from game.campaignloader.headless import (
     HeadlessCampaign,
     prepare_profile,
@@ -35,7 +36,6 @@ from game.campaignloader.headless import (
 )
 from game.campaignloader.headless_settings import apply_settings
 from game.factions import FACTIONS
-from game.settings import Settings
 from game.theater import OffMapSpawn
 from game.theater.controlpoint import ParkingType
 from pydcs_extensions import load_mods
@@ -49,6 +49,7 @@ def parse_args() -> argparse.Namespace:
         "generate", help="Create a save and first-turn .miz."
     )
     generate.add_argument("--campaign", required=True, type=Path, help="Campaign file.")
+    generate.add_argument("--config", type=Path, help="Optional JSON campaign configuration.")
     generate.add_argument(
         "--blue", help="Override the campaign's recommended blue faction."
     )
@@ -345,19 +346,15 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
                     f"Unknown faction {faction!r}. Use 'catalog' to list factions."
                 )
         start_date = args.date or campaign.recommended_start_date or date.today()
-        settings = Settings(
-            player_income_multiplier=campaign.recommended_player_income_multiplier,
-            enemy_income_multiplier=campaign.recommended_enemy_income_multiplier,
-        )
+        config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config else {}
+        settings, options = campaign_options(campaign, config)
         game = create_campaign_game(
             campaign,
             blue,
             red,
             settings,
             datetime.combine(start_date, time.min),
-            player_budget=campaign.recommended_player_money,
-            enemy_budget=campaign.recommended_enemy_money,
-            advanced_iads=campaign.advanced_iads,
+            **options,
         )
         assign_blue_player_slots(game, args.blue_player_slots)
 

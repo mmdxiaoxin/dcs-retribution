@@ -16,6 +16,8 @@ python -m game.cli generate --campaign resources/campaigns/WRL_Kutaisi2Vaziani.y
 
 Pass `--blue`, `--red`, or `--date YYYY-MM-DD` to override the campaign's recommendations. With no recommended date the CLI uses today's date. Give each run a new or empty work directory. The CLI publishes both `output/campaign.retribution` and `output/first-turn.miz` after generation succeeds.
 
+Use `generate --config FILE.json` to supply optional `settings`, `generator`, and `mods` sections before the first turn is initialized. The generator accepts `start_time`, `player_budget`, `enemy_budget`, `inverted`, `advanced_iads`, `squadrons_start_full`, `no_carrier`, `no_lha`, `no_player_navy`, and `no_enemy_navy`. Set mod switches by their `ModSettings` field names. Put supported Lua plugin settings in the `plugins` object inside `settings`.
+
 Use `--blue-player-slots COUNT` to require at least that many blue player seats. The CLI fills seats in existing flyable flights first. If more seats are needed, it creates local flights at operational blue bases and adds the aircraft needed to fill them. Requests beyond the available capacity fail before publishing the files. The default of zero requires no player seats.
 
 The CLI writes one JSON object to stdout on success and diagnostics to stderr. Check the exit code first. For `generate`, report the paths in `save` and `mission` and surface `warnings`, including when `blue_client_slots` is zero. A mission can be exported with zero player seats. The save captures the initialized campaign before the mission simulation starts.
