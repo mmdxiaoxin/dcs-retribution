@@ -298,7 +298,7 @@ def parse_args() -> argparse.Namespace:
             automatic.add_argument("--file", required=True, type=Path)
             automatic.add_argument("--name")
             automatic.add_argument("--invalidate-export", action="store_true")
-            for action in ("create", "update", "cancel"):
+            for action in ("create", "update", "cancel", "clone"):
                 package = group_actions.add_parser(action)
                 package.add_argument("--work-dir", required=True, type=Path)
                 package.add_argument("--invalidate-export", action="store_true")
@@ -306,7 +306,7 @@ def parse_args() -> argparse.Namespace:
                     package.add_argument("--target", required=True)
                 else:
                     package.add_argument("--index", required=True, type=int)
-                if action != "cancel":
+                if action in ("create", "update"):
                     package.add_argument("--name")
                     timing = package.add_mutually_exclusive_group()
                     timing.add_argument("--tot", type=datetime.fromisoformat)
@@ -325,7 +325,7 @@ def parse_args() -> argparse.Namespace:
     show_flight = flight_actions.add_parser("show")
     show_flight.add_argument("--work-dir", required=True, type=Path)
     show_flight.add_argument("--flight", required=True)
-    for action in ("add", "update", "remove"):
+    for action in ("add", "update", "remove", "clone"):
         flight = flight_actions.add_parser(action)
         flight.add_argument("--work-dir", required=True, type=Path)
         flight.add_argument("--invalidate-export", action="store_true")
@@ -343,7 +343,7 @@ def parse_args() -> argparse.Namespace:
             divert.add_argument("--divert")
             divert.add_argument("--clear-divert", action="store_true")
             flight.add_argument("--tot-offset-seconds", type=int)
-        if action != "remove":
+        if action in ("add", "update"):
             flight.add_argument("--count", type=int, required=action == "add")
             flight.add_argument("--player-slots", type=int)
             flight.add_argument(
@@ -768,6 +768,8 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
             )
         if args.action == "cancel":
             return headless_flights.cancel_package(game, args.index)
+        if args.action == "clone":
+            return headless_flights.clone_package(game, args.index)
         return headless_flights.configure_package(
             game,
             headless_flights.blue_package(game, args.index),
@@ -777,6 +779,8 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
         )
     if args.action == "remove":
         return headless_flights.remove_flight(game, args.flight)
+    if args.action == "clone":
+        return headless_flights.clone_flight(game, args.flight)
     if args.action == "assign-pilot":
         return headless_flights.assign_pilot(game, args.flight, args.slot, args.pilot)
     if args.action == "update":

@@ -89,6 +89,8 @@ Add a flight with `flights add --work-dir DIR --package N --squadron SQUADRON_ID
 
 Use `flights show --work-dir DIR --flight FLIGHT_ID` to read its current name, divert, and timing. Use `flights update` with `--name NAME`, `--divert BASE_ID` or `--clear-divert`, and `--tot-offset-seconds N` to edit those values. A negative offset schedules the flight ahead of its package TOT. An offset must be within 59 minutes of the package TOT.
 
+Use `packages clone --work-dir DIR --index N` to copy a blue package, or `flights clone --work-dir DIR --flight FLIGHT_ID` to add a copy to the same package. Each copy takes available aircraft and pilots from its squadron and gets its own edited flight plan.
+
 Use `waypoints list --work-dir DIR --flight FLIGHT_ID` for zero-based waypoint indexes and DCS map coordinates. Use `waypoints move` with `--index N --x X --y Y`, `rename` with `--index N --name NAME`, or `altitude` with `--feet FT` and an optional `--index N`. `insert-nav --index N` inserts after that waypoint, `delete --index N` removes it, and `append-rtb` appends a landing point and converts the route to a custom plan. Pass `--custom` to delete a waypoint when doing so requires a custom plan. Use `--invalidate-export` when editing an already exported turn.
 
 Use `comms show --work-dir DIR --flight FLIGHT_ID` or `--package INDEX` to inspect the radio ranges and assignments. Use `comms set` with `--frequency "251 MHz"` and optionally `--modulation AM|FM` to set the radio. For a flight, use `--callsign NAME --callsign-number N` or, on a compatible refueling flight, `--tacan 41Y --tacan-name ABC`. Use `auto` as the frequency, callsign, or TACAN value to clear its manual override. Check the returned `warnings` for duplicate assignments or guard frequencies.

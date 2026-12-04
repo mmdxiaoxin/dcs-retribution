@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import uuid
 from collections.abc import Iterator
+from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any, List, Optional, TYPE_CHECKING
 
@@ -399,12 +400,27 @@ class Flight(
         self.divert = divert
 
     @staticmethod
-    def clone_flight(flight: Flight) -> Flight:
-        return Flight(
-            flight.package,
+    def clone_flight(flight: Flight, package: Package | None = None) -> Flight:
+        if not flight.squadron.can_fulfill_flight(flight.count):
+            raise ValueError(
+                f"{flight.squadron.name} cannot supply {flight.count} aircraft and pilots."
+            )
+        # Materialize the route so the clone keeps the flight's edited layout.
+        _ = flight.flight_plan
+        clone = Flight(
+            package if package is not None else flight.package,
             flight.squadron,
             flight.count,
             flight.flight_type,
             flight.start_type,
             flight.divert,
         )
+        try:
+            clone._flight_plan_builder = deepcopy(
+                flight._flight_plan_builder,
+                {id(flight): clone, id(flight.squadron.settings): flight.squadron.settings},
+            )
+        except Exception:
+            clone.return_pilots_and_aircraft()
+            raise
+        return clone

@@ -94,7 +94,7 @@ class FlightWaypoint:
             if attr == "control_point":
                 obj.control_point = self.control_point
             elif attr == "targets":
-                obj.targets = self.targets
+                obj.targets = list(self.targets)
             elif "__" in attr or attr not in obj.__dataclass_fields__:
                 continue
             else:

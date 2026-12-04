@@ -236,12 +236,15 @@ class Package(RadioFrequencyContainer):
     @staticmethod
     def clone_package(package: Package) -> Package:
         clone = Package(package.target, package._db, package.auto_asap)
-        clone.time_over_target = deepcopy(package.time_over_target)
-        for f in package.flights:
-            cf = Flight.clone_flight(f)
-            cf.flight_plan.layout = deepcopy(f.flight_plan.layout)
-            cf.package = clone
-            clone.add_flight(cf)
+        clone.time_over_target = package.time_over_target
+        try:
+            for flight in package.flights:
+                clone.add_flight(Flight.clone_flight(flight, clone))
+            clone.waypoints = deepcopy(package.waypoints)
+        except Exception:
+            for flight in list(clone.flights):
+                clone.remove_flight(flight)
+            raise
         return clone
 
     def all_flights_waiting_for_start(self) -> bool:

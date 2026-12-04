@@ -165,6 +165,22 @@ def cancel_package(game: Game, index: int) -> dict:
     return {"canceled": details}
 
 
+def clone_package(game: Game, index: int) -> dict:
+    clone = Package.clone_package(blue_package(game, index))
+    game.blue.ato.add_package(clone)
+    return {
+        "package": package_details(game, clone),
+        "flights": [flight_details(game, flight) for flight in clone.flights],
+    }
+
+
+def clone_flight(game: Game, flight_id: str) -> dict:
+    source = blue_flight(game, flight_id)
+    clone = Flight.clone_flight(source)
+    source.package.add_flight(clone)
+    return flight_details(game, clone)
+
+
 def flight_task(name: str) -> FlightType:
     try:
         return FlightType.from_name(name)
