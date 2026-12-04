@@ -148,6 +148,17 @@ def parse_args() -> argparse.Namespace:
     doctor.add_argument("--results", type=Path)
     status = commands.add_parser("status", help="Show the current campaign and turn.")
     status.add_argument("--work-dir", required=True, type=Path)
+    notes = commands.add_parser("notes", help="Read or edit campaign kneeboard notes.")
+    note_actions = notes.add_subparsers(dest="action", required=True)
+    for action in ("show", "set", "clear"):
+        note = note_actions.add_parser(action)
+        note.add_argument("--work-dir", required=True, type=Path)
+        if action != "show":
+            note.add_argument("--invalidate-export", action="store_true")
+        if action == "set":
+            source = note.add_mutually_exclusive_group(required=True)
+            source.add_argument("--file", type=Path)
+            source.add_argument("--text")
     for name in ("bases", "squadrons", "packages"):
         group = commands.add_parser(name, help=f"Inspect campaign {name}.")
         group_actions = group.add_subparsers(dest="action", required=True)
@@ -763,6 +774,22 @@ def edit_squadron_formation(game: Game, args: argparse.Namespace) -> dict:
     return headless_airwing.remove_squadron(coalition, args.squadron)
 
 
+def campaign_notes(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict:
+    if args.action == "show":
+        with campaign.inspect() as (game, _save, _export):
+            return {"turn": game.turn, "notes": game.notes}
+
+    text = ""
+    if args.action == "set":
+        text = args.file.read_text(encoding="utf-8-sig") if args.file else args.text
+
+    def update(game: Game) -> dict:
+        game.notes = text
+        return {"notes": game.notes}
+
+    return campaign.edit(update, invalidate_export=args.invalidate_export)
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -783,6 +810,8 @@ def main() -> int:
                     result = campaign.export_save(args.save)
                 elif args.command == "air-wing":
                     result = air_wing_preset(campaign, args)
+                elif args.command == "notes":
+                    result = campaign_notes(campaign, args)
                 elif args.command == "export-mission":
                     result = campaign.export_mission(
                         simulate_seconds=args.simulate_seconds,

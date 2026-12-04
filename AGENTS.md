@@ -28,6 +28,8 @@ The CLI writes one JSON object to stdout on success and diagnostics to stderr. C
 
 ## Inspecting the current turn
 
+Use `notes show --work-dir DIR` to read the campaign's pilot kneeboard notes. Use `notes set --work-dir DIR --file NOTES.txt` with a UTF-8 text file, or `--text TEXT`. Use `notes clear --work-dir DIR` to remove them. Export again to include the updated notes in player kneeboards.
+
 ```powershell
 python -m game.cli status --work-dir build/headless-demo-001
 python -m game.cli bases list --side blue --work-dir build/headless-demo-001
