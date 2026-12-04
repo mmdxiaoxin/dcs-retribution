@@ -165,6 +165,12 @@ def parse_args() -> argparse.Namespace:
     )
     import_save.add_argument("--work-dir", required=True, type=Path)
     import_save.add_argument("--save", required=True, type=Path)
+    import_gui = commands.add_parser(
+        "import-gui-save", help="Bring an edited GUI save back into the current turn."
+    )
+    import_gui.add_argument("--work-dir", required=True, type=Path)
+    import_gui.add_argument("--save", required=True, type=Path)
+    import_gui.add_argument("--invalidate-export", action="store_true")
     export_save = commands.add_parser(
         "export-save", help="Copy the current campaign save."
     )
@@ -883,6 +889,10 @@ def main() -> int:
                 campaign = HeadlessCampaign(args.work_dir)
                 if args.command == "export-save":
                     result = campaign.export_save(args.save)
+                elif args.command == "import-gui-save":
+                    result = campaign.import_gui_save(
+                        args.save, invalidate_export=args.invalidate_export
+                    )
                 elif args.command == "air-wing":
                     result = air_wing_preset(campaign, args)
                 elif args.command == "notes":

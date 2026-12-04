@@ -48,6 +48,15 @@ Use `map show --simulation --work-dir DIR` to read the paused simulation's clock
 
 Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an existing local `.retribution` or `.liberation` save. Import only saves you trust. Use `export-save --work-dir DIR --save FILE.retribution` to write a copy of the current turn to a new file. Use `export-mission` after import to create a matching mission ID and snapshot for that turn.
 
+To edit a CLI campaign in the GUI, export a copy with `export-save`, open that copy in Retribution, and save your edits without advancing the turn. Then run:
+
+```powershell
+python -m game.cli import-gui-save --work-dir DIR --save EDITED.retribution --invalidate-export
+python -m game.cli export-mission --work-dir DIR
+```
+
+The import takes the same campaign and turn and uses the GUI save as a new draft. Return the GUI copy before making other changes in the CLI. The workspace keeps its turn history and mission files. Once imported, results from the retired export cannot settle the turn. Use the new mission and its results to continue.
+
 Use `settings apply --work-dir DIR --file changes.json` to edit campaign options. For example, `{"automate_front_line_reinforcements": true, "default_start_type_client": "Warm"}` uses a GUI option key and a start-type choice. Edits create a new draft within the current turn. Once a mission has been exported, pass `--invalidate-export` to retire its mission ID and start a new draft, then run `export-mission` again. Retired exports and their snapshots stay on disk.
 
 Use `procure list --work-dir DIR --base BASE_ID` to get the available blue orders, prices and quantities. Use `procure buy` or `procure sell` with `--work-dir DIR --count N`, plus `--base BASE_ID --unit UNIT` for ground units or `--squadron SQUADRON_ID` for aircraft. Ground sales cancel pending orders, matching the GUI. Use `--invalidate-export` when making changes to a turn that already has an exported mission.

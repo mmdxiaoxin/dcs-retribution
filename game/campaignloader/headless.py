@@ -195,6 +195,60 @@ class HeadlessCampaign:
             raise RuntimeError(f"Could not load the current campaign save: {save}")
         return game
 
+    def publish_revision(
+        self, game: Game, turn: Path, revision: Path, staging: Path
+    ) -> dict:
+        destination = self.next_revision(turn, revision)
+        artifacts = staging / "draft"
+        artifacts.mkdir()
+        write_save(game, artifacts / "campaign.retribution")
+        destination.parent.mkdir(exist_ok=True)
+        artifacts.rename(destination)
+        return {
+            "turn": game.turn,
+            "revision": int(destination.name),
+            "save": str(destination / "campaign.retribution"),
+        }
+
+    def import_gui_save(self, source: Path, *, invalidate_export: bool = False) -> dict:
+        if source.suffix.lower() != ".retribution":
+            raise ValueError("Expected a local .retribution save from the GUI.")
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".gui-import-", dir=self.directory) as staging,
+        ):
+            turn = self.current_turn(self.settled_turns())
+            revision = self.current_revision(turn)
+            export = self.export_directory(revision)
+            previous = read_export(export) if (export / "mission.json").is_file() else None
+            if previous is not None and not invalidate_export:
+                raise ValueError(
+                    "The current mission is already exported. Use --invalidate-export "
+                    "to import the edited save and retire that mission ID."
+                )
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            current = self.load_save(revision)
+            edited = persistency.load_game(str(source.resolve()))
+            if edited is None:
+                raise ValueError(f"Could not load the GUI save: {source}")
+            if edited.turn != current.turn:
+                raise ValueError(
+                    f"The GUI save is for turn {edited.turn}, but the workspace is on "
+                    f"turn {current.turn}."
+                )
+            if (
+                edited.theater.terrain.name != current.theater.terrain.name
+                or {base.id for base in edited.theater.controlpoints}
+                != {base.id for base in current.theater.controlpoints}
+            ):
+                raise ValueError("The GUI save belongs to a different campaign.")
+            result = self.publish_revision(edited, turn, revision, staging_dir)
+        return {
+            **result,
+            "retired_mission_id": previous["mission_id"] if previous else None,
+        }
+
     @contextmanager
     def inspect(self) -> Iterator[tuple[Game, Path, dict | None]]:
         with self.lock, TemporaryDirectory(prefix="retribution-inspect-") as profile:
@@ -224,18 +278,7 @@ class HeadlessCampaign:
             prepare_profile(staging_dir / "profile")
             game = self.load_save(revision)
             result = change(game)
-            destination = self.next_revision(turn, revision)
-            artifacts = staging_dir / "draft"
-            artifacts.mkdir()
-            write_save(game, artifacts / "campaign.retribution")
-            destination.parent.mkdir(exist_ok=True)
-            artifacts.rename(destination)
-        return {
-            **result,
-            "turn": game.turn,
-            "revision": int(destination.name),
-            "save": str(destination / "campaign.retribution"),
-        }
+            return {**result, **self.publish_revision(game, turn, revision, staging_dir)}
 
     def export_save(self, destination: Path) -> dict:
         destination = destination.resolve()
