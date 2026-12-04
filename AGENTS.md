@@ -62,3 +62,5 @@ Report the new `save` and `turn` from `apply-results`, then the `mission`, `miss
 `export-mission` returns the existing export if the current turn already has one. `apply-results` writes the next save and its settlement receipt together under `turns/<turn>/`. A mission ID can be settled once per workspace. An unfinished result or a result for a different mission leaves the current turn in place.
 
 Use `skip-turn --work-dir DIR --expect-turn N` to advance without playing a mission. Supplying the current turn guards against accidentally skipping again on a retry. If the turn has an active export, use `--invalidate-export` to retire its mission ID before skipping.
+
+Use `doctor --work-dir DIR --dcs-install DCS_PATH --results path/to/state.json` to inspect the active mission ID, the DCS script configuration, and the available result. Supply whichever inputs are relevant. The DCS configuration check is read-only and cannot confirm which script a running simulator has loaded. A result marked `ready` belongs to the active export and has `mission_ended: true`.

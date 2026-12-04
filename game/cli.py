@@ -18,7 +18,12 @@ from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.starttype import StartType
-from game.campaignloader import headless_flights, headless_management, headless_queries
+from game.campaignloader import (
+    headless_diagnostics,
+    headless_flights,
+    headless_management,
+    headless_queries,
+)
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless import (
@@ -85,6 +90,10 @@ def parse_args() -> argparse.Namespace:
     export_save = commands.add_parser("export-save", help="Copy the current campaign save.")
     export_save.add_argument("--work-dir", required=True, type=Path)
     export_save.add_argument("--save", required=True, type=Path)
+    doctor = commands.add_parser("doctor", help="Inspect DCS result export and state files.")
+    doctor.add_argument("--work-dir", type=Path)
+    doctor.add_argument("--dcs-install", type=Path)
+    doctor.add_argument("--results", type=Path)
     status = commands.add_parser("status", help="Show the current campaign and turn.")
     status.add_argument("--work-dir", required=True, type=Path)
     for name in ("bases", "squadrons", "packages"):
@@ -409,6 +418,22 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
     )
 
 
+def doctor(args: argparse.Namespace) -> dict:
+    if not (args.work_dir or args.dcs_install or args.results):
+        raise ValueError("Provide --work-dir, --dcs-install, or --results to inspect.")
+    report: dict = {}
+    expected_mission = None
+    if args.work_dir is not None:
+        with HeadlessCampaign(args.work_dir).inspect() as (game, _, export):
+            expected_mission = export["mission_id"] if export is not None else None
+            report.update(turn=game.turn, expected_mission_id=expected_mission)
+    if args.dcs_install is not None:
+        report["dcs"] = headless_diagnostics.inspect_scripting(args.dcs_install)
+    if args.results is not None:
+        report["results"] = headless_diagnostics.inspect_results(args.results, expected_mission)
+    return report
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -421,6 +446,8 @@ def main() -> int:
                 result = generate(args)
             elif args.command == "import-save":
                 result = HeadlessCampaign.import_save(args.work_dir, args.save)
+            elif args.command == "doctor":
+                result = doctor(args)
             else:
                 campaign = HeadlessCampaign(args.work_dir)
                 if args.command == "export-save":
