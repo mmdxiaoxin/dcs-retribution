@@ -56,6 +56,8 @@ Use `waypoints list --work-dir DIR --flight FLIGHT_ID` for zero-based waypoint i
 
 Use `comms show --work-dir DIR --flight FLIGHT_ID` or `--package INDEX` to inspect the radio ranges and assignments. Use `comms set` with `--frequency "251 MHz"` and optionally `--modulation AM|FM` to set the radio. For a flight, use `--callsign NAME --callsign-number N` or, on a compatible refueling flight, `--tacan 41Y --tacan-name ABC`. Use `auto` as the frequency, callsign, or TACAN value to clear its manual override. Check the returned `warnings` for duplicate assignments or guard frequencies.
 
+Use `payload show --work-dir DIR --flight FLIGHT_ID` to inspect fuel and each aircraft's preset, stores, and livery. `payload options` lists game presets and compatible store IDs for each pylon. With `payload set`, use `--preset NAME|default|empty`, `--pylons-file FILE.json`, or `--livery NAME|auto` and optionally `--slot N` for one aircraft. The pylon file maps a station number to a listed store ID or `null` to remove the store. `--livery-set` and `--no-livery-set` control use of the squadron set. Specify fuel for the entire flight with `--fuel-kg N`.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.

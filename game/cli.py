@@ -23,6 +23,7 @@ from game.campaignloader import (
     headless_diagnostics,
     headless_flights,
     headless_management,
+    headless_payload,
     headless_queries,
     headless_waypoints,
 )
@@ -206,6 +207,20 @@ def parse_args() -> argparse.Namespace:
             assignment.add_argument("--tacan")
             assignment.add_argument("--tacan-name")
             assignment.add_argument("--invalidate-export", action="store_true")
+    payload = commands.add_parser("payload", help="Inspect and edit DCS aircraft payloads.")
+    payload_actions = payload.add_subparsers(dest="action", required=True)
+    for action in ("show", "options", "set"):
+        aircraft = payload_actions.add_parser(action)
+        aircraft.add_argument("--work-dir", required=True, type=Path)
+        aircraft.add_argument("--flight", required=True)
+        if action == "set":
+            aircraft.add_argument("--slot", type=int)
+            aircraft.add_argument("--preset")
+            aircraft.add_argument("--pylons-file", type=Path)
+            aircraft.add_argument("--fuel-kg", type=int)
+            aircraft.add_argument("--livery")
+            aircraft.add_argument("--livery-set", action=argparse.BooleanOptionalAction)
+            aircraft.add_argument("--invalidate-export", action="store_true")
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -599,6 +614,11 @@ def main() -> int:
                         lambda game: headless_comms.set_comms(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "payload" and args.action == "set":
+                    result = campaign.edit(
+                        lambda game: headless_payload.set_payload(game, args),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -637,6 +657,12 @@ def main() -> int:
                             result = headless_comms.comms_info(
                                 headless_comms.comms_target(game, args)
                             )
+                        elif args.command == "payload":
+                            flight = headless_flights.blue_flight(game, args.flight)
+                            if args.action == "options":
+                                result = headless_payload.payload_catalog(game, flight)
+                            else:
+                                result = headless_payload.loadout_info(flight)
                         else:
                             result = {
                                 "turn": game.turn,
