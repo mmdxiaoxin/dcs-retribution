@@ -46,6 +46,8 @@ Use `transfers create --work-dir DIR --origin BASE_ID --destination BASE_ID --un
 
 Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE_ID` to plan a relocation or `squadrons cancel-relocation --work-dir DIR --squadron SQUADRON_ID` to cancel it.
 
+Use `bases list --side blue --work-dir DIR` to inspect runway status and remaining repair turns. Use `bases repair-runway --work-dir DIR --base BASE_ID` to order a repair for a damaged blue runway.
+
 Use `squadrons show --work-dir DIR --squadron SQUADRON_ID` to inspect a blue squadron's settings and supported task names. Use `squadrons configure` with the same workspace and squadron to set `--name`, `--nickname` or `--clear-nickname`, `--max-size`, `--primary-task`, `--auto-tasks`, or `--livery`. Pass `--auto-tasks` without values to disable all automatic assignments. Use `--livery auto` for automatic livery selection, or `--livery-set` to enable the squadron's configured rotation.
 
 Use `squadrons pilots --work-dir DIR --squadron SQUADRON_ID` to get pilot roster indexes and availability. Use `squadrons pilot-update` with the same squadron and `--pilot INDEX` to change `--name`, `--role ai|player`, or `--status active|leave`. Use `flights assign-pilot --work-dir DIR --flight FLIGHT_ID --slot N --pilot INDEX` to assign a pilot from that flight's squadron. Flight seats are numbered from 1. Use `--unassign` in place of `--pilot` to clear the seat.

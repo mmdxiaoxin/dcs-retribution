@@ -17,6 +17,18 @@ if TYPE_CHECKING:
     from game.squadrons import Squadron
 
 
+def order_blue_runway_repair(game: Game, base: ControlPoint) -> None:
+    if game.blue.budget < RUNWAY_REPAIR_COST:
+        raise ValueError(
+            f"Runway repair costs ${RUNWAY_REPAIR_COST}M but you have "
+            f"only ${game.blue.budget}M available."
+        )
+    if not base.captured.is_blue or not base.runway_can_be_repaired:
+        raise ValueError(f"The runway at {base.name} cannot be repaired.")
+    base.begin_runway_repair()
+    game.blue.budget -= RUNWAY_REPAIR_COST
+
+
 @dataclass(frozen=True)
 class AircraftProcurementRequest:
     near: MissionTarget

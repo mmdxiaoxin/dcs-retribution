@@ -50,6 +50,8 @@ def bases(game: Game, side: str) -> list[dict]:
             "name": base.name,
             "side": base.captured.name.lower(),
             "runway_operational": base.runway_is_operational(),
+            "runway_can_be_repaired": base.runway_can_be_repaired,
+            "repair_turns_remaining": base.runway_status.repair_turns_remaining,
             "armor": inventory(base),
             "ground_orders": {
                 unit.variant_id: count

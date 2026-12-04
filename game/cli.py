@@ -135,6 +135,11 @@ def parse_args() -> argparse.Namespace:
         if name == "bases":
             sides += ("neutral",)
         listing.add_argument("--side", choices=sides, default="all")
+        if name == "bases":
+            repair = group_actions.add_parser("repair-runway")
+            repair.add_argument("--work-dir", required=True, type=Path)
+            repair.add_argument("--base", required=True)
+            repair.add_argument("--invalidate-export", action="store_true")
         if name == "squadrons":
             for action in ("show", "configure"):
                 squadron = group_actions.add_parser(action)
@@ -684,6 +689,11 @@ def main() -> int:
                         lambda game: headless_management.cancel_transfer(
                             game, args.index
                         ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "bases" and args.action == "repair-runway":
+                    result = campaign.edit(
+                        lambda game: headless_management.repair_runway(game, args.base),
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "squadrons" and args.action == "configure":

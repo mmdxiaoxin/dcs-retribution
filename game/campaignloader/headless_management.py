@@ -5,7 +5,9 @@ from typing import Any, TypeVar
 from game import Game
 from game.ato.flighttype import FlightType
 from game.ato.launchchecks import packages_starting_before
+from game.config import RUNWAY_REPAIR_COST
 from game.dcs.groundunittype import GroundUnitType
+from game.procurement import order_blue_runway_repair
 from game.purchaseadapter import (
     AircraftPurchaseAdapter,
     GroundUnitPurchaseAdapter,
@@ -24,6 +26,17 @@ def blue_base(game: Game, base_id: str) -> ControlPoint:
         if str(base.id) == base_id:
             return base
     raise ValueError(f"Unknown blue base: {base_id}. Use 'bases list --side blue'.")
+
+
+def repair_runway(game: Game, base_id: str) -> dict:
+    base = blue_base(game, base_id)
+    order_blue_runway_repair(game, base)
+    return {
+        "base_id": base_id,
+        "cost": RUNWAY_REPAIR_COST,
+        "budget": game.blue.budget,
+        "repair_turns_remaining": base.runway_status.repair_turns_remaining,
+    }
 
 
 def blue_squadron(game: Game, squadron_id: str) -> Squadron:
