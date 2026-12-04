@@ -47,7 +47,7 @@ class TotEstimator:
 
     @staticmethod
     def earliest_tot_for_flight(flight: Flight, now: datetime) -> datetime:
-        """Estimate the earliest time the flight can reach the target position.
+        """Estimate the earliest package TOT compatible with this flight.
 
         The interpretation of the TOT depends on the flight plan type. See the various
         FlightPlan implementations for details.
@@ -57,7 +57,8 @@ class TotEstimator:
             now: The current mission time.
 
         Returns:
-            The earliest possible TOT for the given flight.
+            The earliest package TOT after accounting for the flight's offset.
         """
-        flight_time = flight.flight_plan.minimum_duration_from_start_to_tot()
-        return now + flight_time
+        plan = flight.flight_plan
+        flight_time = plan.minimum_duration_from_start_to_tot()
+        return now + flight_time - plan.tot_offset

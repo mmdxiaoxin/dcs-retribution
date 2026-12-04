@@ -363,6 +363,40 @@ class Flight(
     def recreate_flight_plan(self, dump_debug_info: bool = False) -> None:
         self._flight_plan_builder.regenerate(dump_debug_info)
 
+    def rename(self, name: str) -> None:
+        if "|" in name:
+            raise ValueError("A flight name cannot contain '|'.")
+        self.custom_name = name or None
+
+    def set_divert(self, divert: ControlPoint | None) -> None:
+        from .flightplans.standard import StandardLayout
+        from .flightplans.waypointbuilder import WaypointBuilder
+        from .flightwaypointtype import FlightWaypointType
+
+        if divert is not None and (
+            divert.captured != self.coalition.player
+            or not divert.can_operate(self.unit_type)
+        ):
+            raise ValueError(f"{divert.name} cannot serve as this flight's divert.")
+        if self.divert == divert:
+            return
+        layout = self.flight_plan.layout
+        waypoint = WaypointBuilder(self).divert(divert)
+        if isinstance(layout, StandardLayout):
+            layout.divert = waypoint
+        else:
+            custom = layout.custom_waypoints
+            index = next(
+                (
+                    index
+                    for index, point in enumerate(custom)
+                    if point.waypoint_type is FlightWaypointType.DIVERT
+                ),
+                len(custom),
+            )
+            custom[index : index + 1] = [waypoint] if waypoint is not None else []
+        self.divert = divert
+
     @staticmethod
     def clone_flight(flight: Flight) -> Flight:
         return Flight(

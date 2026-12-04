@@ -112,16 +112,12 @@ class FlightPlanPropertiesGroup(QGroupBox):
         self.flight_wpt_list.update_list()
 
     def set_divert(self, index: int) -> None:
-        old_divert = self.flight.divert
         divert = self.divert.itemData(index)
-        if divert == old_divert:
+        if self.flight.divert == divert:
             return
-
-        self.flight.divert = divert
         try:
-            self.flight.recreate_flight_plan()
-        except PlanningError as ex:
-            self.flight.divert = old_divert
+            self.flight.set_divert(divert)
+        except (PlanningError, ValueError) as ex:
             logging.exception("Could not change divert airfield")
             QMessageBox.critical(
                 self,
@@ -129,6 +125,8 @@ class FlightPlanPropertiesGroup(QGroupBox):
                 str(ex),
                 QMessageBox.StandardButton.Ok,
             )
+            return
+        self.package_model.update_tot()
 
     def set_tot_offset(self, offset: QTime) -> None:
         offset = timedelta(

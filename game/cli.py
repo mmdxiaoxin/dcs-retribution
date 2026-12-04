@@ -224,8 +224,11 @@ def parse_args() -> argparse.Namespace:
         preset.add_argument("--side", choices=("blue", "red"), required=True)
         if action == "import-preset":
             preset.add_argument("--invalidate-export", action="store_true")
-    flights = commands.add_parser("flights", help="Edit individual blue flights.")
+    flights = commands.add_parser("flights", help="Inspect and edit blue flights.")
     flight_actions = flights.add_subparsers(dest="action", required=True)
+    show_flight = flight_actions.add_parser("show")
+    show_flight.add_argument("--work-dir", required=True, type=Path)
+    show_flight.add_argument("--flight", required=True)
     for action in ("add", "update", "remove"):
         flight = flight_actions.add_parser(action)
         flight.add_argument("--work-dir", required=True, type=Path)
@@ -238,6 +241,12 @@ def parse_args() -> argparse.Namespace:
             flight.add_argument("--name")
         else:
             flight.add_argument("--flight", required=True)
+        if action == "update":
+            flight.add_argument("--name")
+            divert = flight.add_mutually_exclusive_group()
+            divert.add_argument("--divert")
+            divert.add_argument("--clear-divert", action="store_true")
+            flight.add_argument("--tot-offset-seconds", type=int)
         if action != "remove":
             flight.add_argument("--count", type=int, required=action == "add")
             flight.add_argument("--player-slots", type=int)
@@ -643,7 +652,15 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
         return headless_flights.assign_pilot(game, args.flight, args.slot, args.pilot)
     if args.action == "update":
         return headless_flights.update_flight(
-            game, args.flight, args.count, args.player_slots, args.start_type
+            game,
+            args.flight,
+            args.count,
+            args.player_slots,
+            args.start_type,
+            name=args.name,
+            divert=args.divert,
+            clear_divert=args.clear_divert,
+            tot_offset_seconds=args.tot_offset_seconds,
         )
     return headless_flights.add_flight(
         game,
@@ -840,7 +857,10 @@ def main() -> int:
                         lambda game: headless_map.edit_destination(game, args),
                         invalidate_export=args.invalidate_export,
                     )
-                elif args.command in ("packages", "flights") and args.action != "list":
+                elif args.command in ("packages", "flights") and args.action not in (
+                    "list",
+                    "show",
+                ):
                     result = campaign.edit(
                         lambda game: edit_mission_plan(game, args),
                         invalidate_export=args.invalidate_export,
@@ -916,6 +936,9 @@ def main() -> int:
                                 result = headless_flights.target_catalog(game)
                             else:
                                 result = headless_queries.validate_plan(game)
+                        elif args.command == "flights":
+                            flight = headless_flights.blue_flight(game, args.flight)
+                            result = headless_flights.flight_details(game, flight)
                         elif args.command == "frontlines":
                             result = headless_management.front_lines(game)
                         elif args.command == "map":

@@ -1,7 +1,7 @@
 """Create and edit the campaign's planned blue flights."""
 
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from game import Game
 from game.ato import Flight, FlightType, Package
@@ -124,14 +124,22 @@ def set_player_slots(game: Game, flight: Flight, slots: int) -> None:
 
 
 def flight_details(game: Game, flight: Flight) -> dict:
+    plan = flight.flight_plan
     return {
         "flight_id": str(flight.id),
+        "name": flight.custom_name,
         "package": package_details(game, flight.package),
         "squadron_id": str(flight.squadron.id),
         "type": flight.flight_type.value,
         "start_type": flight.start_type.value,
         "aircraft_count": flight.count,
         "player_slots": flight.client_count,
+        "departure_id": str(flight.departure.id),
+        "arrival_id": str(flight.arrival.id),
+        "divert_id": str(flight.divert.id) if flight.divert else None,
+        "tot_offset_seconds": int(plan.tot_offset.total_seconds()),
+        "time_over_target": plan.tot.isoformat(),
+        "startup_time": plan.startup_time().isoformat(),
     }
 
 
@@ -183,15 +191,34 @@ def add_flight(
 
 
 def update_flight(
-    game: Game, flight_id: str, count: int | None, slots: int | None, start: str | None
+    game: Game,
+    flight_id: str,
+    count: int | None,
+    slots: int | None,
+    start: str | None,
+    *,
+    name: str | None,
+    divert: str | None,
+    clear_divert: bool,
+    tot_offset_seconds: int | None,
 ) -> dict:
+    if (
+        all(
+            value is None
+            for value in (count, slots, start, name, divert, tot_offset_seconds)
+        )
+        and not clear_divert
+    ):
+        raise ValueError("Provide at least one flight setting to change.")
     flight = blue_flight(game, flight_id)
     if count is not None:
         growth = count - flight.count
         if not 1 <= count <= flight.unit_type.max_group_size or (
             growth > 0 and not flight.squadron.can_fulfill_flight(growth)
         ):
-            raise ValueError(f"{flight.squadron.name} cannot resize this flight to {count}.")
+            raise ValueError(
+                f"{flight.squadron.name} cannot resize this flight to {count}."
+            )
         flight.resize(count)
     if slots is not None:
         set_player_slots(game, flight, slots)
@@ -204,8 +231,22 @@ def update_flight(
     if start is not None:
         required = flight.departure.required_aircraft_start_type
         if required and StartType(start) is not required:
-            raise ValueError(f"{flight.departure.name} requires the start type {required.value}.")
+            raise ValueError(
+                f"{flight.departure.name} requires the start type {required.value}."
+            )
         flight.start_type = StartType(start)
+    if name is not None:
+        flight.rename(name)
+    if clear_divert:
+        flight.set_divert(None)
+    elif divert is not None:
+        flight.set_divert(blue_base(game, divert))
+    if tot_offset_seconds is not None:
+        if abs(tot_offset_seconds) > 59 * 60:
+            raise ValueError(
+                "Flight TOT offset must be within 59 minutes of package TOT."
+            )
+        flight.flight_plan.tot_offset = timedelta(seconds=tot_offset_seconds)
     if flight.package.auto_asap:
         flight.package.set_tot_asap(game.conditions.start_time)
     return flight_details(game, flight)
