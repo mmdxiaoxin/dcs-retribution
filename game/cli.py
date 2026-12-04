@@ -96,6 +96,10 @@ def parse_args() -> argparse.Namespace:
         help="Advance up to this many simulation seconds.",
     )
     export.add_argument("--invalidate-export", action="store_true")
+    pretense = commands.add_parser(
+        "export-pretense", help="Export a standalone Pretense campaign mission."
+    )
+    pretense.add_argument("--work-dir", required=True, type=Path)
     apply = commands.add_parser("apply-results", help="Settle a finished mission.")
     apply.add_argument("--work-dir", required=True, type=Path)
     apply.add_argument(
@@ -675,6 +679,8 @@ def main() -> int:
                         simulate_seconds=args.simulate_seconds,
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "export-pretense":
+                    result = campaign.export_pretense()
                 elif args.command == "apply-results":
                     result = campaign.apply_results(
                         args.results, force_end=args.force_end

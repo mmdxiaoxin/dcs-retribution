@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import logging
-import pickle
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,12 +24,10 @@ from game.missiongenerator.missiondata import JtacInfo
 from game.missiongenerator.tgogenerator import TgoGenerator
 from game.missiongenerator.visualsgenerator import VisualsGenerator
 from game.naming import namegen
-from game.persistency import pre_pretense_backups_dir
 from game.pretense.pretenseaircraftgenerator import PretenseAircraftGenerator
 from game.theater import Player
 from game.theater.bullseye import Bullseye
 from game.unitmap import UnitMap
-from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
 from .pretenseluagenerator import PretenseLuaGenerator
 from .pretensetgogenerator import PretenseTgoGenerator
 from .pretensetriggergenerator import PretenseTriggerGenerator
@@ -59,16 +55,13 @@ class PretenseMissionGenerator(MissionGenerator):
             options["difficulty"]["spectatorExternalViews"] = ext_view
             self.mission.options.load_from_dict(options)
 
-    def generate_miz(self, output: Path) -> UnitMap:
-        game_backup_pickle = pickle.dumps(self.game)
-        path = pre_pretense_backups_dir()
-        path /= f".pre-pretense-backup.retribution"
-        try:
-            with open(path, "wb") as f:
-                pickle.dump(self.game, f)
-        except:
-            logging.error(f"Unable to save Pretense pre-generation backup to {path}")
-
+    def generate_miz(
+        self,
+        output: Path,
+        *,
+        mission_id: str | None = None,
+        debug_lua: Path | None = None,
+    ) -> UnitMap:
         if self.generation_started:
             raise RuntimeError(
                 "Mission has already begun generating. To reset, create a new "
@@ -130,7 +123,10 @@ class PretenseMissionGenerator(MissionGenerator):
         PretenseTriggerGenerator(self.mission, self.game).generate()
         ForcedOptionsGenerator(self.mission, self.game).generate()
         VisualsGenerator(self.mission, self.game).generate()
-        PretenseLuaGenerator(self.game, self.mission, self.mission_data).generate()
+        lua_generator = PretenseLuaGenerator(
+            self.game, self.mission, self.mission_data
+        )
+        lua_generator.generate(mission_id=mission_id, debug_lua=debug_lua)
 
         self.setup_combined_arms()
 
@@ -140,15 +136,6 @@ class PretenseMissionGenerator(MissionGenerator):
         namegen.reset_numbers()
         self.generate_warehouses()
         self.mission.save(output)
-
-        print(
-            f"Loading pre-pretense save, number of BLUFOR squadrons: {len(self.game.blue.air_wing.squadrons)}"
-        )
-        self.game = pickle.loads(game_backup_pickle)
-        print(
-            f"Loaded pre-pretense save, number of BLUFOR squadrons: {len(self.game.blue.air_wing.squadrons)}"
-        )
-        GameUpdateSignal.get_instance().game_loaded.emit(self.game)
 
         return self.unit_map
 

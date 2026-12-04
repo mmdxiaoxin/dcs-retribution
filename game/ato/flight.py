@@ -167,10 +167,15 @@ class Flight(
         # we will need to persist the flight state, but for now keep it out of save
         # compat (it also contains a generator that cannot be pickled).
         del state["state"]
+        # A snapshot can reach this flight before its squadron has been restored.
+        state["_state_settings"] = self.squadron.settings
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
-        state["state"] = Uninitialized(self, state["squadron"].settings)
+        settings = state.pop("_state_settings", None)
+        if settings is None:
+            settings = state["squadron"].settings
+        state["state"] = Uninitialized(self, settings)
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
         self.__dict__.update(state)

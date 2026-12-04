@@ -19,6 +19,7 @@ from game.settings.settings import FastForwardStopCondition
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
 from game.theater.player import Player
+from game.unitmap import UnitMap
 
 from .creation import inject_custom_payloads
 
@@ -32,6 +33,15 @@ def write_save(game: Game, path: Path) -> None:
     game.savepath = str(path)
     if not persistency.save_game(game):
         raise RuntimeError("Could not write the campaign save")
+
+
+def count_blue_player_slots(unit_map: UnitMap) -> int:
+    return sum(
+        unit.pilot is not None
+        and unit.pilot.player
+        and unit.flight.coalition.player.is_blue
+        for unit in unit_map.aircraft.values()
+    )
 
 
 def write_export(
@@ -63,12 +73,7 @@ def write_export(
             break
     simulation.generate_miz(directory / mission_name, mission_id=mission_id)
     assert simulation.unit_map is not None
-    client_slots = sum(
-        unit.pilot is not None
-        and unit.pilot.player
-        and unit.flight.coalition.player.is_blue
-        for unit in simulation.unit_map.aircraft.values()
-    )
+    client_slots = count_blue_player_slots(simulation.unit_map)
     if client_slots < minimum_slots:
         raise RuntimeError(
             f"The mission exported {client_slots} blue player slots, "
@@ -296,6 +301,44 @@ class HeadlessCampaign:
                 else:
                     artifacts.rename(export)
             return read_export(export)
+
+    def export_pretense(self) -> dict:
+        from game.pretense.pretensemissiongenerator import PretenseMissionGenerator
+
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".pretense-", dir=self.directory) as staging,
+        ):
+            revision = self.current_revision(self.current_turn(self.settled_turns()))
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            game = self.load_save(revision)
+            artifacts = staging_dir / "export"
+            artifacts.mkdir()
+
+            export_id = str(uuid4())
+            mission_name = "pretense.miz"
+            generator = PretenseMissionGenerator(game, game.conditions.start_time)
+            unit_map = generator.generate_miz(
+                artifacts / mission_name, mission_id=export_id
+            )
+            with (artifacts / "mission-state.pkl").open("wb") as snapshot:
+                pickle.dump((game, unit_map), snapshot)
+            metadata = {
+                "kind": "pretense",
+                "export_id": export_id,
+                "turn": game.turn,
+                "mission": mission_name,
+                "blue_client_slots": count_blue_player_slots(unit_map),
+                "runtime_save": f"pretense_retribution_{export_id}.json",
+            }
+            (artifacts / "mission.json").write_text(
+                json.dumps(metadata), encoding="utf-8"
+            )
+            destination = revision / "pretense" / export_id
+            destination.parent.mkdir(exist_ok=True)
+            artifacts.rename(destination)
+            return read_export(destination)
 
     def skip_turn(
         self, *, invalidate_export: bool = False, expect_turn: int | None = None

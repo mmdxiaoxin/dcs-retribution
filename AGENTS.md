@@ -74,6 +74,8 @@ Use `payload show --work-dir DIR --flight FLIGHT_ID` to inspect fuel and each ai
 
 ## Settling results and exporting the next turn
 
+Use `export-pretense --work-dir DIR` to generate a standalone Pretense mission from the current campaign revision. Each export keeps its `.miz`, metadata and `UnitMap` together and uses a unique `runtime_save` name for Pretense. Use `apply-results` with the regular turn missions from `generate` or `export-mission`.
+
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
 
 ```powershell

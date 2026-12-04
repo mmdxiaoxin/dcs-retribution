@@ -74,11 +74,13 @@ class PretenseLuaGenerator(LuaGenerator):
         self.mission_data = mission_data
         self.plugin_scripts: list[str] = []
 
-    def generate(self) -> None:
+    def generate(
+        self, *, mission_id: str | None = None, debug_lua: Path | None = None
+    ) -> None:
         ewrj_triggers = [
             x for x in self.mission.triggerrules.triggers if isinstance(x, TriggerStart)
         ]
-        self.generate_pretense_plugin_data()
+        self.generate_pretense_plugin_data(mission_id, debug_lua)
         self.generate_plugin_data()
         self.inject_plugins()
         for t in ewrj_triggers:
@@ -1526,7 +1528,9 @@ class PretenseLuaGenerator(LuaGenerator):
 
         return lua_string_connman
 
-    def generate_pretense_plugin_data(self) -> None:
+    def generate_pretense_plugin_data(
+        self, mission_id: str | None, debug_lua: Path | None
+    ) -> None:
         self.inject_plugin_script("base", "mist_4_5_126.lua", "mist_4_5_126")
 
         lua_string_config = "Config = Config or {}\n"
@@ -1546,10 +1550,9 @@ class PretenseLuaGenerator(LuaGenerator):
 
         trigger = TriggerStart(comment="Pretense init")
 
-        now = datetime.now()
-        date_time = now.strftime("%Y-%m-%dT%H_%M_%S")
+        identifier = mission_id or datetime.now().strftime("%Y-%m-%dT%H_%M_%S")
         lua_string_savefile = (
-            f"local savefile = 'pretense_retribution_{date_time}.json'"
+            f"local savefile = 'pretense_retribution_{identifier}.json'"
         )
 
         init_header_file = open("./resources/plugins/pretense/init_header.lua", "r")
@@ -1786,9 +1789,8 @@ class PretenseLuaGenerator(LuaGenerator):
         trigger.add_action(DoScript(String(lua_string)))
         self.mission.triggerrules.triggers.append(trigger)
 
-        file1 = open(Path("./resources/plugins/pretense", "pretense_output.lua"), "w")
-        file1.write(lua_string)
-        file1.close()
+        if debug_lua is not None:
+            debug_lua.write_text(lua_string, encoding="utf-8")
 
     def inject_lua_trigger(self, contents: str, comment: str) -> None:
         trigger = TriggerStart(comment=comment)

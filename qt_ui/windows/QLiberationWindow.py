@@ -1,4 +1,5 @@
 import logging
+import pickle
 import traceback
 import webbrowser
 from datetime import datetime
@@ -329,21 +330,32 @@ class QLiberationWindow(QMainWindow):
 
     def newPretenseCampaign(self):
         output = persistency.mission_path_for("pretense_campaign.miz")
+        backups = pre_pretense_backups_dir()
+        snapshot = pickle.dumps(self.game)
+        try:
+            (backups / ".pre-pretense-backup.retribution").write_bytes(snapshot)
+        except OSError:
+            logging.exception(
+                "Unable to save Pretense pre-generation backup to %s", backups
+            )
         try:
             PretenseMissionGenerator(
                 self.game, self.game.conditions.start_time
-            ).generate_miz(output)
-        except Exception as e:
-            now = datetime.now()
-            date_time = now.strftime("%Y-%d-%mT%H_%M_%S")
-            path = pre_pretense_backups_dir()
-            tgt = path / f"pre-pretense-backup_{date_time}.retribution"
-            path /= f".pre-pretense-backup.retribution"
-            if path.exists():
-                with open(path, "rb") as source:
-                    with open(tgt, "wb") as target:
-                        target.write(source.read())
-            raise e
+            ).generate_miz(
+                output, debug_lua=Path("resources/plugins/pretense/pretense_output.lua")
+            )
+        except Exception:
+            date_time = datetime.now().strftime("%Y-%d-%mT%H_%M_%S")
+            failed_backup = backups / f"pre-pretense-backup_{date_time}.retribution"
+            try:
+                failed_backup.write_bytes(snapshot)
+            except OSError:
+                logging.exception(
+                    "Unable to preserve Pretense backup at %s", failed_backup
+                )
+            raise
+        finally:
+            GameUpdateSignal.get_instance().game_loaded.emit(pickle.loads(snapshot))
 
         title = "Pretense campaign generated"
         msg = f"A Pretense campaign mission has been successfully generated in {output}"
