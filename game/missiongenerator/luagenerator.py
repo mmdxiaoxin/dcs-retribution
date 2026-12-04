@@ -36,21 +36,23 @@ class LuaGenerator:
         self.mission_data = mission_data
         self.plugin_scripts: list[str] = []
 
-    def generate(self) -> None:
+    def generate(self, mission_id: str | None = None) -> None:
         ewrj_triggers = [
             x for x in self.mission.triggerrules.triggers if isinstance(x, TriggerStart)
         ]
-        self.generate_plugin_data()
+        self.generate_plugin_data(mission_id)
         self.inject_plugins()
         for t in ewrj_triggers:
             self.mission.triggerrules.triggers.remove(t)
             self.mission.triggerrules.triggers.append(t)
 
-    def generate_plugin_data(self) -> None:
+    def generate_plugin_data(self, mission_id: str | None = None) -> None:
         lua_data = LuaData("dcsRetribution")
 
         install_path = lua_data.add_item("installPath")
         install_path.set_value(os.path.abspath("."))
+        if mission_id is not None:
+            lua_data.add_item("missionId").set_value(mission_id)
 
         airbases_object = lua_data.add_item("Airbases")
         for runway in self.mission_data.runways:

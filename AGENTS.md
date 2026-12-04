@@ -1,0 +1,34 @@
+# DCS Retribution headless generation
+
+Run the commands from the repository root with the project's Python 3.11 environment and dependencies from `requirements.txt`. The CLI uses the pydcs revision pinned there. It runs without starting Qt, a web server, or DCS. It uses bundled payloads and livery names from campaign data, factions, and aircraft definitions.
+
+List the bundled campaigns and factions before choosing a campaign from a user request:
+
+```powershell
+python -m game.cli catalog
+```
+
+Use the `path` from `campaigns`, prefer entries marked `compatible`, and use exact names from `factions` for overrides. To generate a campaign and its first mission in one command:
+
+```powershell
+python -m game.cli generate --campaign resources/campaigns/WRL_Kutaisi2Vaziani.yaml --blue-player-slots 1 --work-dir build/headless-demo-001
+```
+
+Pass `--blue`, `--red`, or `--date YYYY-MM-DD` to override the campaign's recommendations. With no recommended date the CLI uses today's date. Give each run a new or empty work directory. The CLI publishes both `output/campaign.retribution` and `output/first-turn.miz` after generation succeeds.
+
+Use `--blue-player-slots COUNT` to require at least that many blue player seats. The CLI fills seats in existing flyable flights first. If more seats are needed, it creates local flights at operational blue bases and adds the aircraft needed to fill them. Requests beyond the available capacity fail before publishing the files. The default of zero requires no player seats.
+
+The CLI writes one JSON object to stdout on success and diagnostics to stderr. Check the exit code first. For `generate`, report the paths in `save` and `mission` and surface `warnings`, including when `blue_client_slots` is zero. A mission can be exported with zero player seats. The save captures the initialized campaign before the mission simulation starts.
+
+## Settling results and exporting the next turn
+
+Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
+
+```powershell
+python -m game.cli apply-results --work-dir build/headless-demo-001 --results path/to/state.json
+python -m game.cli export-mission --work-dir build/headless-demo-001
+```
+
+Report the new `save` and `turn` from `apply-results`, then the `mission`, `mission_id`, and `blue_client_slots` from `export-mission`. The output keeps each mission's `mission.json` and `mission-state.pkl`, which contains the campaign and the exact `UnitMap` for that export. Keep snapshots with their workspace and use only snapshots generated locally by this CLI.
+
+`export-mission` returns the existing export if the current turn already has one. `apply-results` writes the next save and its settlement receipt together under `turns/<turn>/`. A mission ID can be settled once per workspace. An unfinished result or a result for a different mission leaves the current turn in place.

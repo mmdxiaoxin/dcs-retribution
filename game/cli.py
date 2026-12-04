@@ -1,0 +1,296 @@
+"""Generate a DCS Retribution campaign and its first mission from a terminal."""
+
+import argparse
+import json
+import logging
+import sys
+from contextlib import redirect_stdout
+from datetime import date, datetime, time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from filelock import Timeout
+from yaml import YAMLError
+
+from game import Game, persistency
+from game.ato import Flight, FlightType, Package
+from game.ato.flightmember import apply_default_player_laser_code
+from game.ato.flightplans.waypointbuilder import WaypointBuilder
+from game.campaignloader.campaign import Campaign
+from game.campaignloader.creation import create_campaign_game
+from game.campaignloader.headless import (
+    HeadlessCampaign,
+    prepare_profile,
+    read_export,
+    write_export,
+    write_save,
+)
+from game.factions import FACTIONS
+from game.settings import Settings
+from game.theater import OffMapSpawn
+from game.theater.controlpoint import ParkingType
+from pydcs_extensions import load_mods
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("catalog", help="List bundled campaigns and faction names.")
+    generate = commands.add_parser(
+        "generate", help="Create a save and first-turn .miz."
+    )
+    generate.add_argument("--campaign", required=True, type=Path, help="Campaign file.")
+    generate.add_argument(
+        "--blue", help="Override the campaign's recommended blue faction."
+    )
+    generate.add_argument(
+        "--red", help="Override the campaign's recommended red faction."
+    )
+    generate.add_argument(
+        "--date", type=date.fromisoformat, help="Start date (YYYY-MM-DD)."
+    )
+    generate.add_argument(
+        "--blue-player-slots",
+        type=int,
+        default=0,
+        metavar="COUNT",
+        help="Ensure at least COUNT blue player slots (default: 0).",
+    )
+    generate.add_argument(
+        "--work-dir",
+        required=True,
+        type=Path,
+        help="New or empty directory for this run.",
+    )
+    export = commands.add_parser(
+        "export-mission", help="Export the current turn's .miz."
+    )
+    export.add_argument("--work-dir", required=True, type=Path)
+    apply = commands.add_parser("apply-results", help="Settle a finished mission.")
+    apply.add_argument("--work-dir", required=True, type=Path)
+    apply.add_argument(
+        "--results", required=True, type=Path, help="DCS state JSON file."
+    )
+    return parser.parse_args()
+
+
+def catalog() -> dict[str, object]:
+    campaigns = []
+    with TemporaryDirectory(prefix="retribution-catalog-") as directory:
+        persistency.setup(directory, prefer_liberation_payloads=False, port=16880)
+        for path in sorted(Campaign.iter_campaign_defs()):
+            try:
+                campaign = Campaign.from_file(path)
+                if not (path.parent / campaign.data["miz"]).is_file():
+                    raise ValueError("Campaign mission template is missing")
+            except (
+                KeyError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+                YAMLError,
+            ) as error:
+                logging.warning("Skipping %s: %s", path, error)
+                continue
+            campaigns.append(
+                {
+                    "name": campaign.name,
+                    "path": path.as_posix(),
+                    "theater": campaign.data["theater"],
+                    "compatible": campaign.is_compatible,
+                    "recommended_blue": campaign.recommended_player_faction,
+                    "recommended_red": campaign.recommended_enemy_faction,
+                    "recommended_date": (
+                        campaign.recommended_start_date.isoformat()
+                        if campaign.recommended_start_date is not None
+                        else None
+                    ),
+                }
+            )
+        factions = sorted(FACTIONS)
+    return {"campaigns": campaigns, "factions": factions}
+
+
+def add_blue_player_flights(game: Game, remaining: int) -> list[Package]:
+    packages = []
+    for squadron in game.blue.air_wing.iter_squadrons():
+        base = squadron.location
+        if (
+            not squadron.aircraft.flyable
+            or isinstance(base, OffMapSpawn)
+            or not base.runway_is_operational()
+            or not base.can_operate(squadron.aircraft)
+        ):
+            continue
+
+        parking = max(0, base.unclaimed_parking(ParkingType().from_squadron(squadron)))
+        count = min(
+            remaining,
+            squadron.number_of_available_pilots,
+            squadron.untasked_aircraft + parking,
+        )
+        if not count:
+            continue
+
+        # Turn zero skips regular mission planning and can start with an empty inventory.
+        aircraft_needed = max(0, count - squadron.untasked_aircraft)
+        squadron.initial_aircraft += aircraft_needed
+        squadron.owned_aircraft += aircraft_needed
+        squadron.untasked_aircraft += aircraft_needed
+
+        start_type = (
+            base.required_aircraft_start_type or game.settings.default_start_type_client
+        )
+        for offset in range(0, count, squadron.aircraft.max_group_size):
+            package = Package(base, game.db.flights)
+            flight = Flight(
+                package,
+                squadron,
+                min(count - offset, squadron.aircraft.max_group_size),
+                FlightType.FERRY,
+                start_type,
+                divert=None,
+            )
+            flight.set_custom_waypoints([WaypointBuilder(flight).land(flight.arrival)])
+            package.add_flight(flight)
+            game.blue.ato.add_package(package)
+            packages.append(package)
+        remaining -= count
+        if not remaining:
+            break
+    return packages
+
+
+def assign_blue_player_slots(game: Game, minimum: int) -> None:
+    if not minimum:
+        return
+
+    members = [
+        member
+        for package in game.blue.ato.packages
+        for flight in package.flights
+        if flight.unit_type.flyable and flight.departure.runway_is_operational()
+        for member in flight.iter_members()
+        if member.pilot is not None
+    ]
+    packages = []
+    if minimum > len(members):
+        packages = add_blue_player_flights(game, minimum - len(members))
+    members.extend(
+        member
+        for package in packages
+        for flight in package.flights
+        for member in flight.iter_members()
+    )
+    if minimum > len(members):
+        raise ValueError(
+            f"Requested {minimum} blue player slots, but only {len(members)} are available."
+        )
+
+    existing = sum(member.is_player for member in members)
+    ai_piloted_members = [member for member in members if not member.is_player]
+    for member in ai_piloted_members[: max(0, minimum - existing)]:
+        assert member.pilot is not None
+        member.pilot.player = True
+        apply_default_player_laser_code(member, game.settings, game.laser_code_registry)
+    for package in packages:
+        package.set_tot_asap(game.conditions.start_time)
+
+
+def generate(args: argparse.Namespace) -> dict[str, object]:
+    if args.blue_player_slots < 0:
+        raise ValueError("--blue-player-slots must be a non-negative integer.")
+    start = perf_counter()
+    work_dir = args.work_dir.resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    if any(work_dir.iterdir()):
+        raise ValueError(f"Work directory must be empty: {work_dir}")
+
+    output_dir = work_dir / "output"
+    with TemporaryDirectory(prefix=".generate-", dir=work_dir) as directory:
+        staging_dir = Path(directory)
+        prepare_profile(staging_dir / "profile")
+        campaign = Campaign.from_file(args.campaign)
+        blue = args.blue or campaign.recommended_player_faction
+        red = args.red or campaign.recommended_enemy_faction
+        for faction in (blue, red):
+            if faction not in FACTIONS.factions:
+                raise ValueError(
+                    f"Unknown faction {faction!r}. Use 'catalog' to list factions."
+                )
+        start_date = args.date or campaign.recommended_start_date or date.today()
+        settings = Settings(
+            player_income_multiplier=campaign.recommended_player_income_multiplier,
+            enemy_income_multiplier=campaign.recommended_enemy_income_multiplier,
+        )
+        game = create_campaign_game(
+            campaign,
+            blue,
+            red,
+            settings,
+            datetime.combine(start_date, time.min),
+            player_budget=campaign.recommended_player_money,
+            enemy_budget=campaign.recommended_enemy_money,
+            advanced_iads=campaign.advanced_iads,
+        )
+        assign_blue_player_slots(game, args.blue_player_slots)
+
+        artifacts = staging_dir / "output"
+        artifacts.mkdir()
+        save_path = output_dir / "campaign.retribution"
+        write_save(game, artifacts / save_path.name)
+        write_export(
+            game, artifacts, "first-turn.miz", minimum_slots=args.blue_player_slots
+        )
+        artifacts.rename(output_dir)
+
+    mission = read_export(output_dir)
+    warnings = []
+    if not mission["blue_client_slots"]:
+        warnings.append("The first mission has no blue player client slots.")
+    if not campaign.is_compatible:
+        warnings.append(
+            "The campaign format version differs from this build's supported versions."
+        )
+    return {
+        "campaign": campaign.name,
+        "blue": blue,
+        "red": red,
+        "date": start_date.isoformat(),
+        "save": str(save_path),
+        **mission,
+        "warnings": warnings,
+        "elapsed_seconds": round(perf_counter() - start, 3),
+    }
+
+
+def main() -> int:
+    args = parse_args()
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
+    try:
+        with redirect_stdout(sys.stderr):
+            load_mods()
+            if args.command == "catalog":
+                result = catalog()
+            elif args.command == "generate":
+                result = generate(args)
+            else:
+                campaign = HeadlessCampaign(args.work_dir)
+                if args.command == "export-mission":
+                    result = campaign.export_mission()
+                else:
+                    result = campaign.apply_results(args.results)
+    except Timeout:
+        logging.error("Another command is already updating this campaign workspace.")
+        return 1
+    except (OSError, RuntimeError, ValueError, YAMLError) as error:
+        logging.error("%s", error)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

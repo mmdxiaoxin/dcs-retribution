@@ -152,9 +152,12 @@ class Flight(
         return self._flight_plan_builder.get_or_build()
 
     def degrade_to_custom_flight_plan(self) -> None:
+        self.set_custom_waypoints(self.flight_plan.waypoints[1:])
+
+    def set_custom_waypoints(self, waypoints: list[FlightWaypoint]) -> None:
         from .flightplans.custom import Builder as CustomBuilder
 
-        self._flight_plan_builder = CustomBuilder(self, self.flight_plan.waypoints[1:])
+        self._flight_plan_builder = CustomBuilder(self, waypoints)
         self.recreate_flight_plan()
 
     def __getstate__(self) -> dict[str, Any]:

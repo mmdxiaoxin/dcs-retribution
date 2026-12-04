@@ -85,7 +85,7 @@ class MissionGenerator:
             options["plugins"]["Supercarrier"]["deck_crew"] = sc_deck_crew
             self.mission.options.load_from_dict(options)
 
-    def generate_miz(self, output: Path) -> UnitMap:
+    def generate_miz(self, output: Path, *, mission_id: str | None = None) -> UnitMap:
         if self.generation_started:
             raise RuntimeError(
                 "Mission has already begun generating. To reset, create a new "
@@ -127,7 +127,7 @@ class MissionGenerator:
         TriggerGenerator(self.mission, self.game).generate()
         ForcedOptionsGenerator(self.mission, self.game).generate()
         VisualsGenerator(self.mission, self.game).generate()
-        LuaGenerator(self.game, self.mission, self.mission_data).generate()
+        LuaGenerator(self.game, self.mission, self.mission_data).generate(mission_id)
         DrawingsGenerator(self.mission, self.game).generate()
 
         self.setup_combined_arms()

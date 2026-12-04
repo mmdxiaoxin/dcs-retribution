@@ -46,6 +46,7 @@ function write_state()
 		["unit_lost_events"] = unit_lost_events,
 		["kill_events"] = kill_events,
         ["mission_ended"] = mission_ended,
+        ["mission_id"] = dcsRetribution and dcsRetribution.missionId,
         ["destroyed_objects_positions"] = destroyed_objects_positions,
     }
     local ok, write_error = pcall(function()

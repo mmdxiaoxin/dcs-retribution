@@ -76,9 +76,11 @@ class MissionSimulation:
         self.completed = events.simulation_complete
         return events
 
-    def generate_miz(self, output: Path) -> None:
+    def generate_miz(self, output: Path, *, mission_id: str | None = None) -> None:
         with logged_duration("Mission generation"):
-            self.unit_map = MissionGenerator(self.game, self.time).generate_miz(output)
+            self.unit_map = MissionGenerator(self.game, self.time).generate_miz(
+                output, mission_id=mission_id
+            )
         self.miz_generated_at = time.time()
 
     def debrief_current_state(

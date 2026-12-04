@@ -13,20 +13,18 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox, QSplashScreen
 from dcs.liveries.liverycache import LiveryCache
-from dcs.payloads import PayloadDirectories
 
 from game import Game, VERSION, logging_config, persistency
 from game.ato import FlightType
-from game.campaignloader.campaign import Campaign, DEFAULT_BUDGET
+from game.campaignloader.campaign import Campaign
+from game.campaignloader.creation import create_campaign_game, inject_custom_payloads
 from game.data.weapons import Pylon, Weapon, WeaponGroup
 from game.dcs.aircrafttype import AircraftType
-from game.factions import FACTIONS
 from game.persistency import base_path
 from game.profiling import logged_duration
 from game.server import EventStream, Server
 from game.settings import Settings
 from game.sim import GameUpdateEvents
-from game.theater.start_generator import GameGenerator, GeneratorSettings, ModSettings
 from pydcs_extensions import load_mods
 from qt_ui import (
     liberation_install,
@@ -39,28 +37,6 @@ from qt_ui.windows.QLiberationWindow import QLiberationWindow
 from qt_ui.windows.preferences.QLiberationFirstStartWindow import (
     QLiberationFirstStartWindow,
 )
-
-THIS_DIR = Path(__file__).parent
-
-
-def inject_custom_payloads(user_path: Path) -> None:
-    dev_payloads = THIS_DIR.parent / "resources/customized_payloads"
-    # The packaged release rearranges the file locations, so the release has the
-    # customized payloads in a different location.
-    release_payloads = THIS_DIR / "resources/customized_payloads"
-    if dev_payloads.exists():
-        payloads = dev_payloads
-    elif release_payloads.exists():
-        payloads = release_payloads
-    else:
-        raise RuntimeError(
-            f"Could not find customized payloads at {release_payloads} or "
-            f"{dev_payloads}. Aircraft will have no payloads."
-        )
-    # We configure these as fallbacks so that the user's payloads override ours.
-    PayloadDirectories.set_fallback(payloads)
-    PayloadDirectories.set_preferred(user_path / "MissionEditor" / "UnitPayloads")
-
 
 def on_game_load(game: Optional[Game]) -> None:
     EventStream.drain()
@@ -289,13 +265,10 @@ def create_game(
     # for loadouts) without saving the generated campaign and reloading it the normal
     # way.
     inject_custom_payloads(persistency.base_path())
-    campaign = Campaign.from_file(campaign_path)
-    theater = campaign.load_theater(advanced_iads)
-    generator = GameGenerator(
-        FACTIONS[blue],
-        FACTIONS[red],
-        theater,
-        campaign.load_air_wing_config(theater),
+    return create_campaign_game(
+        Campaign.from_file(campaign_path),
+        blue,
+        red,
         Settings(
             supercarrier=supercarrier,
             automate_runway_repair=auto_procurement,
@@ -307,53 +280,11 @@ def create_game(
             restrict_weapons_by_date=restrict_weapons_by_date,
             enable_squadron_aircraft_limits=use_new_squadron_rules,
         ),
-        GeneratorSettings(
-            start_date=start_date,
-            start_time=campaign.recommended_start_time,
-            player_budget=DEFAULT_BUDGET,
-            enemy_budget=DEFAULT_BUDGET,
-            inverted=inverted,
-            advanced_iads=theater.iads_network.advanced_iads,
-            no_carrier=False,
-            no_lha=False,
-            no_player_navy=False,
-            no_enemy_navy=False,
-            tgo_config=campaign.load_ground_forces_config(),
-            carrier_config=campaign.load_carrier_config(),
-        ),
-        ModSettings(
-            a4_skyhawk=False,
-            a6a_intruder=False,
-            a7e_corsair2=False,
-            ea6b_prowler=False,
-            e7a_wedgetail=False,
-            fa_18efg=False,
-            fa18ef_tanker=False,
-            f4bc_phantom=False,
-            f9f_panther=False,
-            f22_raptor=False,
-            f84g_thunderjet=False,
-            f100_supersabre=False,
-            f104_starfighter=False,
-            f105_thunderchief=False,
-            hercules=False,
-            oh_6=False,
-            oh_6_vietnamassetpack=False,
-            uh_60l=False,
-            jas39_gripen=False,
-            sk_60=False,
-            su15_flagon=False,
-            su30_flanker_h=False,
-            su35s_flanker_m=False,
-            su57_felon=False,
-            coldwarassets=False,
-            frenchpack=False,
-            high_digit_sams=False,
-        ),
+        start_date,
+        inverted=inverted,
+        advanced_iads=advanced_iads,
+        squadrons_start_full=use_new_squadron_rules,
     )
-    game = generator.generate()
-    game.begin_turn_0(squadrons_start_full=use_new_squadron_rules)
-    return game
 
 
 def set_ignore_empty_install_directory(value: bool) -> None:
