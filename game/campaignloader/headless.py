@@ -216,6 +216,68 @@ class HeadlessCampaign:
                 artifacts.rename(export)
             return read_export(export)
 
+    def skip_turn(
+        self, *, invalidate_export: bool = False, expect_turn: int | None = None
+    ) -> dict:
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".skip-", dir=self.directory) as staging,
+        ):
+            revision = self.current_revision(self.current_turn(self.settled_turns()))
+            export = self.export_directory(revision)
+            mission_id = None
+            if (export / "mission.json").is_file():
+                if not invalidate_export:
+                    raise ValueError(
+                        "The current mission is already exported. Use --invalidate-export "
+                        "to skip this turn and retire that mission ID."
+                    )
+                mission_id = read_export(export)["mission_id"]
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            game = self.load_save(revision)
+            if expect_turn is not None and expect_turn != game.turn:
+                raise ValueError(
+                    f"Expected turn {expect_turn}, but the current turn is {game.turn}."
+                )
+            return self.advance_turn(
+                game,
+                GameUpdateEvents(),
+                staging_dir,
+                mission_id=mission_id,
+                skipped=True,
+            )
+
+    def advance_turn(
+        self,
+        game: Game,
+        events: GameUpdateEvents,
+        staging_dir: Path,
+        *,
+        mission_id: str | None,
+        skipped: bool = False,
+    ) -> dict:
+        finished_turn = game.turn
+        game.finish_turn(events, skipped=skipped)
+        game.initialize_turn(events)
+
+        next_turn = self.turns / str(game.turn)
+        save = next_turn / "campaign.retribution"
+        artifacts = staging_dir / "turn"
+        artifacts.mkdir()
+        write_save(game, artifacts / save.name)
+        receipt = {
+            "mission_id": mission_id,
+            "finished_turn": finished_turn,
+            "turn": game.turn,
+            "skipped": skipped,
+        }
+        (artifacts / "settlement.json").write_text(json.dumps(receipt), encoding="utf-8")
+        self.turns.mkdir(exist_ok=True)
+        # Publish the save and receipt together so failed updates can be retried.
+        artifacts.rename(next_turn)
+        return {**receipt, "save": str(save)}
+
     def apply_results(self, results: Path) -> dict:
         data = json.loads(results.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict) or not isinstance(data.get("mission_id"), str):
@@ -233,6 +295,10 @@ class HeadlessCampaign:
                     (turn / "settlement.json").read_text(encoding="utf-8")
                 )
                 if receipt["mission_id"] == mission_id:
+                    if receipt.get("skipped"):
+                        raise ValueError(
+                            f"Mission {mission_id} was retired when its turn was skipped."
+                        )
                     raise ValueError(f"Results for mission {mission_id} were already applied.")
 
             revision = self.current_revision(self.current_turn(turns))
@@ -258,25 +324,4 @@ class HeadlessCampaign:
                 debriefing.merge_simulation_results(simulation_results)
                 events = GameUpdateEvents()
                 MissionResultsProcessor(game).commit(debriefing, events)
-                finished_turn = game.turn
-                game.finish_turn(events)
-                game.initialize_turn(events)
-
-                next_turn = self.turns / str(game.turn)
-                save = next_turn / "campaign.retribution"
-                artifacts = staging_dir / "turn"
-                artifacts.mkdir()
-                write_save(game, artifacts / save.name)
-                receipt = {
-                    "mission_id": mission_id,
-                    "finished_turn": finished_turn,
-                    "turn": game.turn,
-                }
-                (artifacts / "settlement.json").write_text(
-                    json.dumps(receipt), encoding="utf-8"
-                )
-                self.turns.mkdir(exist_ok=True)
-                # Publish the save and receipt together. A failed run leaves the
-                # previous turn current and allows the same results to be retried.
-                artifacts.rename(next_turn)
-            return {**receipt, "save": str(save)}
+                return self.advance_turn(game, events, staging_dir, mission_id=mission_id)

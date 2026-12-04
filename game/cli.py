@@ -74,6 +74,10 @@ def parse_args() -> argparse.Namespace:
     apply.add_argument(
         "--results", required=True, type=Path, help="DCS state JSON file."
     )
+    skip = commands.add_parser("skip-turn", help="Advance the campaign without a mission.")
+    skip.add_argument("--work-dir", required=True, type=Path)
+    skip.add_argument("--expect-turn", type=int)
+    skip.add_argument("--invalidate-export", action="store_true")
     import_save = commands.add_parser("import-save", help="Import a local campaign save.")
     import_save.add_argument("--work-dir", required=True, type=Path)
     import_save.add_argument("--save", required=True, type=Path)
@@ -326,6 +330,11 @@ def main() -> int:
                     result = campaign.export_mission()
                 elif args.command == "apply-results":
                     result = campaign.apply_results(args.results)
+                elif args.command == "skip-turn":
+                    result = campaign.skip_turn(
+                        invalidate_export=args.invalidate_export,
+                        expect_turn=args.expect_turn,
+                    )
                 elif args.command == "settings" and args.action == "apply":
                     values = json.loads(args.file.read_text(encoding="utf-8-sig"))
                     result = campaign.edit(

@@ -50,3 +50,5 @@ python -m game.cli export-mission --work-dir build/headless-demo-001
 Report the new `save` and `turn` from `apply-results`, then the `mission`, `mission_id`, and `blue_client_slots` from `export-mission`. The output keeps each mission's `mission.json` and `mission-state.pkl`, which contains the campaign and the exact `UnitMap` for that export. Keep snapshots with their workspace and use only snapshots generated locally by this CLI.
 
 `export-mission` returns the existing export if the current turn already has one. `apply-results` writes the next save and its settlement receipt together under `turns/<turn>/`. A mission ID can be settled once per workspace. An unfinished result or a result for a different mission leaves the current turn in place.
+
+Use `skip-turn --work-dir DIR --expect-turn N` to advance without playing a mission. Supplying the current turn guards against accidentally skipping again on a retry. If the turn has an active export, use `--invalidate-export` to retire its mission ID before skipping.
