@@ -15,6 +15,7 @@ from filelock import FileLock
 from game import Game, Migrator, persistency
 from game.ato.launchchecks import flights_missing_pilots
 from game.debriefing import Debriefing
+from game.settings.settings import FastForwardStopCondition
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
 from game.theater.player import Player
@@ -34,7 +35,12 @@ def write_save(game: Game, path: Path) -> None:
 
 
 def write_export(
-    game: Game, directory: Path, mission_name: str, *, minimum_slots: int = 0
+    game: Game,
+    directory: Path,
+    mission_name: str,
+    *,
+    minimum_slots: int = 0,
+    simulate_seconds: int = 0,
 ) -> None:
     if missing := flights_missing_pilots(game.blue.ato):
         ids = ", ".join(str(flight.id) for flight in missing)
@@ -42,6 +48,19 @@ def write_export(
     mission_id = str(uuid4())
     simulation = MissionSimulation(game)
     simulation.begin_simulation()
+    stopped = False
+    if (
+        simulate_seconds
+        and game.settings.fast_forward_stop_condition is FastForwardStopCondition.DISABLED
+    ):
+        raise ValueError("Fast forward is disabled in this campaign's settings.")
+    for _ in range(simulate_seconds):
+        events = simulation.tick(
+            GameUpdateEvents(), game.settings.combat_resolution_method, force_continue=False
+        )
+        if events.simulation_complete:
+            stopped = True
+            break
     simulation.generate_miz(directory / mission_name, mission_id=mission_id)
     assert simulation.unit_map is not None
     client_slots = sum(
@@ -68,6 +87,14 @@ def write_export(
         "turn": game.turn,
         "mission": mission_name,
         "blue_client_slots": client_slots,
+        "mission_start_time": simulation.time.isoformat(),
+        "simulation": {
+            "requested_seconds": simulate_seconds,
+            "elapsed_seconds": int(
+                (simulation.time - game.conditions.start_time).total_seconds()
+            ),
+            "reached_stop_condition": stopped,
+        },
     }
     (directory / "mission.json").write_text(json.dumps(metadata), encoding="utf-8")
 
@@ -153,6 +180,10 @@ class HeadlessCampaign:
         ]
         return max(revisions, key=lambda path: int(path.name), default=turn)
 
+    @staticmethod
+    def next_revision(turn: Path, revision: Path) -> Path:
+        return turn / "drafts" / str(1 if revision == turn else int(revision.name) + 1)
+
     def load_save(self, directory: Path) -> Game:
         save = directory / "campaign.retribution"
         game = persistency.load_game(str(save))
@@ -189,18 +220,16 @@ class HeadlessCampaign:
             prepare_profile(staging_dir / "profile")
             game = self.load_save(revision)
             result = change(game)
-            next_revision = 1 if revision == turn else int(revision.name) + 1
-            drafts = turn / "drafts"
-            destination = drafts / str(next_revision)
+            destination = self.next_revision(turn, revision)
             artifacts = staging_dir / "draft"
             artifacts.mkdir()
             write_save(game, artifacts / "campaign.retribution")
-            drafts.mkdir(exist_ok=True)
+            destination.parent.mkdir(exist_ok=True)
             artifacts.rename(destination)
         return {
             **result,
             "turn": game.turn,
-            "revision": next_revision,
+            "revision": int(destination.name),
             "save": str(destination / "campaign.retribution"),
         }
 
@@ -219,21 +248,53 @@ class HeadlessCampaign:
                     raise
         return {"turn": game.turn, "save": str(destination)}
 
-    def export_mission(self) -> dict:
+    def export_mission(
+        self, *, simulate_seconds: int | None = None, invalidate_export: bool = False
+    ) -> dict:
+        if simulate_seconds is not None and simulate_seconds < 0:
+            raise ValueError("Simulation duration must be nonnegative.")
         with self.lock:
-            revision = self.current_revision(self.current_turn(self.settled_turns()))
+            turn = self.current_turn(self.settled_turns())
+            revision = self.current_revision(turn)
             export = self.export_directory(revision)
-            if export.exists():
-                return read_export(export)
+            replace = export.is_dir()
+            if replace and not invalidate_export:
+                current = read_export(export)
+                previously_requested = current.get("simulation", {}).get(
+                    "requested_seconds", 0
+                )
+                if simulate_seconds is not None and simulate_seconds != previously_requested:
+                    raise ValueError(
+                        "The current mission used different simulation options. "
+                        "Use --invalidate-export to publish a replacement."
+                    )
+                return current
 
             with TemporaryDirectory(prefix=".export-", dir=self.directory) as staging:
                 staging_dir = Path(staging)
                 prepare_profile(staging_dir / "profile")
                 game = self.load_save(revision)
-                artifacts = staging_dir / "export"
+                if replace:
+                    destination = self.next_revision(turn, revision)
+                    draft = staging_dir / "draft"
+                    draft.mkdir()
+                    write_save(game, draft / "campaign.retribution")
+                    artifacts = draft / "export"
+                    export = destination / "export"
+                else:
+                    artifacts = staging_dir / "export"
                 artifacts.mkdir()
-                write_export(game, artifacts, f"turn-{game.turn}.miz")
-                artifacts.rename(export)
+                write_export(
+                    game,
+                    artifacts,
+                    f"turn-{game.turn}.miz",
+                    simulate_seconds=simulate_seconds or 0,
+                )
+                if replace:
+                    destination.parent.mkdir(exist_ok=True)
+                    draft.rename(destination)
+                else:
+                    artifacts.rename(export)
             return read_export(export)
 
     def skip_turn(

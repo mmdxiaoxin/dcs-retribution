@@ -80,6 +80,8 @@ def parse_args() -> argparse.Namespace:
         "export-mission", help="Export the current turn's .miz."
     )
     export.add_argument("--work-dir", required=True, type=Path)
+    export.add_argument("--simulate-seconds", type=int, help="Advance up to this many simulation seconds.")
+    export.add_argument("--invalidate-export", action="store_true")
     apply = commands.add_parser("apply-results", help="Settle a finished mission.")
     apply.add_argument("--work-dir", required=True, type=Path)
     apply.add_argument(
@@ -541,7 +543,10 @@ def main() -> int:
                 if args.command == "export-save":
                     result = campaign.export_save(args.save)
                 elif args.command == "export-mission":
-                    result = campaign.export_mission()
+                    result = campaign.export_mission(
+                        simulate_seconds=args.simulate_seconds,
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "apply-results":
                     result = campaign.apply_results(args.results, force_end=args.force_end)
                 elif args.command == "preview-results":
