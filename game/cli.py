@@ -24,6 +24,7 @@ from game.campaignloader import (
     headless_comms,
     headless_diagnostics,
     headless_flights,
+    headless_groundobjects,
     headless_management,
     headless_map,
     headless_payload,
@@ -532,6 +533,24 @@ def parse_args() -> argparse.Namespace:
             destination.add_argument("--lng", type=float)
         if action != "in-range":
             destination.add_argument("--invalidate-export", action="store_true")
+    ground_objects = commands.add_parser(
+        "ground-objects", help="Inspect and edit theater ground objects."
+    )
+    ground_actions = ground_objects.add_subparsers(dest="action", required=True)
+    for action in ("show", "configure", "repair", "disband"):
+        ground = ground_actions.add_parser(action)
+        ground.add_argument("--work-dir", required=True, type=Path)
+        ground.add_argument("--object", required=True)
+        if action != "show":
+            ground.add_argument("--invalidate-export", action="store_true")
+        if action == "repair":
+            ground.add_argument("--unit", type=int, required=True)
+        if action == "configure":
+            ground.add_argument("--side", choices=("blue", "red"), default="blue")
+            heading = ground.add_mutually_exclusive_group()
+            heading.add_argument("--heading", type=int)
+            heading.add_argument("--face-conflict", action="store_true")
+            ground.add_argument("--hidden", action=argparse.BooleanOptionalAction)
     return parser.parse_args()
 
 
@@ -1034,6 +1053,13 @@ def main() -> int:
                         lambda game: headless_map.edit_destination(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "ground-objects" and args.action != "show":
+                    result = campaign.edit(
+                        lambda game: headless_groundobjects.edit_ground_object(
+                            game, args
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "packages" and args.action == "auto-create":
                     flights = json.loads(args.file.read_text(encoding="utf-8-sig"))
                     result = campaign.edit(
@@ -1147,6 +1173,13 @@ def main() -> int:
                             result = headless_flights.flight_details(game, flight)
                         elif args.command == "frontlines":
                             result = headless_management.front_lines(game)
+                        elif args.command == "ground-objects":
+                            target = headless_groundobjects.ground_object(
+                                game, args.object
+                            )
+                            result = headless_groundobjects.describe_ground_object(
+                                game, target
+                            )
                         elif args.command == "map":
                             if args.action == "show":
                                 result = (

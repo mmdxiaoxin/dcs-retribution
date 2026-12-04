@@ -7,19 +7,24 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QSpinBox,
     QWidget,
     QCheckBox,
 )
-from dcs import Point
 
 from game.config import REWARDS
 from game.data.building_data import FORTIFICATION_BUILDINGS
 from game.server import EventStream
-from game.sim.gameupdateevents import GameUpdateEvents
 from game.theater import ControlPoint, TheaterGroundObject, Player
+from game.theater.groundobject_management import (
+    can_trade_ground_object,
+    disband_ground_object,
+    repair_ground_unit,
+    update_ground_object,
+)
 from game.theater.theatergroundobject import (
     BuildingGroundObject,
 )
@@ -118,11 +123,7 @@ class QGroundObjectMenu(QDialog):
 
     @property
     def show_buy_sell_actions(self) -> bool:
-        if self.cp.captured.is_neutral:
-            return False
-        buysell_allowed = self.game.settings.enable_enemy_buy_sell
-        buysell_allowed |= self.cp.captured.is_blue
-        return buysell_allowed
+        return can_trade_ground_object(self.game, self.ground_object)
 
     def doLayout(self):
         self.update_total_value()
@@ -140,7 +141,7 @@ class QGroundObjectMenu(QDialog):
                     repair = QPushButton(f"Repair [{price}M]")
                     repair.setProperty("style", "btn-success")
                     repair.clicked.connect(
-                        lambda u=unit, p=price: self.repair_unit(u, p)
+                        lambda u=unit: self.repair_unit(u)
                     )
                     self.intelLayout.addWidget(repair, i, 1)
                 i += 1
@@ -266,21 +267,12 @@ class QGroundObjectMenu(QDialog):
         if self.sell_all_button is not None:
             self.sell_all_button.setText("Disband (+$" + str(self.total_value) + "M)")
 
-    def repair_unit(self, unit, price):
-        if self.game.blue.budget > price:
-            self.game.blue.budget -= price
-            unit.alive = True
-            GameUpdateSignal.get_instance().updateGame(self.game)
-
-            # Remove destroyed units in the vicinity
-            destroyed_units = self.game.get_destroyed_units()
-            for d in destroyed_units:
-                p = Point(d["x"], d["z"], self.game.theater.terrain)
-                if p.distance_to_point(unit.position) < 15:
-                    destroyed_units.remove(d)
-                    logging.info("Removed destroyed units " + str(d))
-            logging.info(f"Repaired unit: {unit.unit_name}")
-
+    def repair_unit(self, unit):
+        try:
+            repair_ground_unit(self.game, unit)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cannot repair unit", str(exc))
+            return
         self.update_game()
 
     def rotate_tgo(self, heading: Heading) -> None:
@@ -288,10 +280,11 @@ class QGroundObjectMenu(QDialog):
         self.heading_image.set_heading(heading)
 
     def sell_all(self):
-        self.update_total_value()
-        coalition = self.ground_object.coalition
-        coalition.budget += self.total_value
-        self.ground_object.groups = []
+        try:
+            disband_ground_object(self.game, self.ground_object)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cannot disband ground object", str(exc))
+            return
         self.update_game()
 
     def buy_group(self) -> None:
@@ -302,18 +295,7 @@ class QGroundObjectMenu(QDialog):
             self.update_game()
 
     def update_game(self) -> None:
-        events = GameUpdateEvents()
-        events.update_tgo(self.ground_object)
-        self.game.theater.iads_network.update_tgo(self.ground_object, events)
-        if any(
-            package.target == self.ground_object
-            for package in self.game.ato_for(player=Player.RED).packages
-        ):
-            # Replan if the tgo was a target of the redfor
-            coalition = self.ground_object.coalition
-            self.game.initialize_turn(
-                events, for_red=coalition.player, for_blue=coalition.player.opponent
-            )
+        events = update_ground_object(self.game, self.ground_object)
         EventStream.put_nowait(events)
         GameUpdateSignal.get_instance().updateGame(self.game)
         # Refresh the dialog
