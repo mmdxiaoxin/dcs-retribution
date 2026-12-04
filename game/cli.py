@@ -30,6 +30,7 @@ from game.campaignloader import (
     headless_groundobjects,
     headless_groundpurchase,
     headless_layouts,
+    headless_liveries,
     headless_management,
     headless_map,
     headless_payload,
@@ -355,11 +356,14 @@ def parse_args() -> argparse.Namespace:
                     edit_squadron.add_argument("--squadron", required=True)
                 if action == "replace":
                     edit_squadron.add_argument("--preset", required=True)
-            for action in ("show", "configure"):
+            for action in ("show", "configure", "liveries"):
                 squadron = group_actions.add_parser(action)
                 squadron.add_argument("--work-dir", required=True, type=Path)
                 squadron.add_argument("--squadron", required=True)
                 squadron.add_argument("--side", choices=("blue", "red"), default="blue")
+                if action == "liveries":
+                    squadron.add_argument("--dcs-install", type=Path)
+                    squadron.add_argument("--dcs-saved-games", type=Path)
                 if action == "configure":
                     squadron.add_argument("--name")
                     squadron.add_argument("--nickname")
@@ -538,10 +542,13 @@ def parse_args() -> argparse.Namespace:
         "payload", help="Inspect and edit DCS aircraft payloads."
     )
     payload_actions = payload.add_subparsers(dest="action", required=True)
-    for action in ("show", "options", "set"):
+    for action in ("show", "options", "set", "liveries"):
         aircraft = payload_actions.add_parser(action)
         aircraft.add_argument("--work-dir", required=True, type=Path)
         aircraft.add_argument("--flight", required=True)
+        if action == "liveries":
+            aircraft.add_argument("--dcs-install", type=Path)
+            aircraft.add_argument("--dcs-saved-games", type=Path)
         if action == "set":
             aircraft.add_argument("--slot", type=int)
             aircraft.add_argument("--preset")
@@ -1429,6 +1436,14 @@ def main() -> int:
                             result = headless_management.squadron_roster(
                                 game, args.squadron, side=Player[args.side.upper()]
                             )
+                        elif args.command == "squadrons" and args.action == "liveries":
+                            squadron = headless_management.squadron_for(
+                                game.coalition_for(Player[args.side.upper()]),
+                                args.squadron,
+                            )
+                            result = headless_liveries.squadron_livery_options(
+                                squadron, args.dcs_install, args.dcs_saved_games
+                            )
                         elif args.command == "transfers":
                             result = {
                                 "turn": game.turn,
@@ -1493,6 +1508,10 @@ def main() -> int:
                                 if args.action == "options":
                                     result = headless_payload.payload_catalog(
                                         game, flight
+                                    )
+                                elif args.action == "liveries":
+                                    result = headless_liveries.flight_livery_options(
+                                        flight, args.dcs_install, args.dcs_saved_games
                                     )
                                 else:
                                     result = headless_payload.loadout_info(flight)

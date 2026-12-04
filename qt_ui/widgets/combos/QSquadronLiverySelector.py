@@ -3,6 +3,7 @@ import logging
 from PySide6.QtWidgets import QComboBox
 
 from game.squadrons import Squadron
+from game.squadrons.liveries import available_liveries
 
 LIVERY_SET_TEXT = "Use livery-set from squadron's yaml"
 
@@ -24,24 +25,17 @@ class SquadronLiverySelector(QComboBox):
         if update_squadron:
             self.currentTextChanged.connect(self.on_change)
 
-        liveries = set()
-        cc = squadron.coalition.faction.country.shortname
-        aircraft_liveries = set(self.aircraft_type.dcs_unit_type.iter_liveries())
-        if len(aircraft_liveries) == 0:
+        liveries = available_liveries(squadron)
+        if not liveries:
             logging.info(f"Liveries for {self.aircraft_type} is empty!")
-        for livery in aircraft_liveries:
-            valid_livery = livery.countries is None or cc in livery.countries
-            if valid_livery or cc in ["BLUE", "RED"]:
-                liveries.add(livery)
+        livery_ids = {livery.id.lower() for livery in liveries}
         faction = squadron.coalition.faction
         overrides = [
             x
             for x in faction.liveries_overrides.get(self.aircraft_type, [])
-            if x in [y.id.lower() for y in liveries]
+            if x in livery_ids
         ]
-        if selected_livery and selected_livery.lower() not in [
-            livery.id.lower() for livery in liveries
-        ]:
+        if selected_livery and selected_livery.lower() not in livery_ids:
             # squadron livery not found, or incompatible with faction
             # => attempt to use the unit's default-livery as a fallback
             selected_livery = None
@@ -55,7 +49,7 @@ class SquadronLiverySelector(QComboBox):
             and squadron.aircraft.default_livery
         ):
             selected_livery = squadron.aircraft.default_livery
-        for livery in sorted(liveries):
+        for livery in liveries:
             self.addItem(livery.name, userData=livery.id)
             if selected_livery is not None and not squadron.livery_set:
                 if selected_livery.lower() == livery.id:
