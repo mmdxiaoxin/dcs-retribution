@@ -23,6 +23,7 @@ from game.campaignloader import (
     headless_flights,
     headless_management,
     headless_queries,
+    headless_waypoints,
 )
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
@@ -169,6 +170,25 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--pilot", type=int)
     selection.add_argument("--unassign", action="store_true")
     assignment.add_argument("--invalidate-export", action="store_true")
+    waypoints = commands.add_parser("waypoints", help="Inspect and edit blue flight routes.")
+    waypoint_actions = waypoints.add_subparsers(dest="action", required=True)
+    for action in ("list", "move", "rename", "altitude", "insert-nav", "delete", "append-rtb"):
+        waypoint = waypoint_actions.add_parser(action)
+        waypoint.add_argument("--work-dir", required=True, type=Path)
+        waypoint.add_argument("--flight", required=True)
+        if action != "list":
+            waypoint.add_argument("--invalidate-export", action="store_true")
+        if action in ("move", "rename", "altitude", "insert-nav", "delete"):
+            waypoint.add_argument("--index", type=int, required=action != "altitude")
+        if action == "move":
+            waypoint.add_argument("--x", type=float, required=True)
+            waypoint.add_argument("--y", type=float, required=True)
+        if action == "rename":
+            waypoint.add_argument("--name", required=True)
+        if action == "altitude":
+            waypoint.add_argument("--feet", type=int, required=True)
+        if action == "delete":
+            waypoint.add_argument("--custom", action="store_true")
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -552,6 +572,11 @@ def main() -> int:
                         lambda game: edit_mission_plan(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "waypoints" and args.action != "list":
+                    result = campaign.edit(
+                        lambda game: headless_waypoints.edit_waypoints(game, args),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -582,6 +607,10 @@ def main() -> int:
                                 result = headless_flights.target_catalog(game)
                             else:
                                 result = headless_queries.validate_plan(game)
+                        elif args.command == "waypoints":
+                            result = headless_waypoints.waypoint_list(
+                                headless_flights.blue_flight(game, args.flight)
+                            )
                         else:
                             result = {
                                 "turn": game.turn,
