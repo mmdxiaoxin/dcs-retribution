@@ -16,8 +16,16 @@ class PrimaryTaskSelector(QComboBox):
     @staticmethod
     def for_squadron(squadron: Squadron) -> PrimaryTaskSelector:
         selector = PrimaryTaskSelector(squadron.aircraft)
-        selector.setCurrentText(squadron.primary_task.value)
+        selector.show_primary_task(squadron.primary_task)
         return selector
+
+    def show_primary_task(self, task: FlightType) -> None:
+        index = self.findText(task.value)
+        if index < 0:
+            # Older campaigns can assign a primary label outside current capabilities.
+            self.addItem(task.value, task)
+            index = self.count() - 1
+        self.setCurrentIndex(index)
 
     def set_aircraft(self, aircraft: AircraftType | None) -> None:
         self.clear()

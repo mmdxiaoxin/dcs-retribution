@@ -323,7 +323,8 @@ class SquadronConfigurationBox(QGroupBox):
         try:
             self.name_edit.setText(self.squadron.name)
             self.nickname_edit.setText(self.squadron.nickname)
-            self.primary_task_selector.setCurrentText(self.squadron.primary_task.value)
+            self.primary_task_selector.set_aircraft(self.squadron.aircraft)
+            self.primary_task_selector.show_primary_task(self.squadron.primary_task)
             index = self.livery_selector.findText(self.squadron.livery)
             self.livery_selector.setCurrentIndex(index)
             self.max_size_selector.setValue(self.squadron.max_size)
