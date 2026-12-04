@@ -3,6 +3,7 @@ from collections.abc import Callable
 from PySide6.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout
 
 from game import Game
+from game.campaigncheats import cheat_move_front_line
 from game.server import EventStream
 from game.sim.gameupdateevents import GameUpdateEvents
 from game.theater import ControlPoint
@@ -33,7 +34,10 @@ class QGroundForcesStrategy(QGroupBox):
             if enemy_cp.captured.is_red:
                 layout.addWidget(QLabel(enemy_cp.name))
                 layout.addWidget(QGroundForcesStrategySelector(self.cp, enemy_cp))
-                if self.game.settings.enable_frontline_cheats:
+                if (
+                    self.game.settings.enable_frontline_cheats
+                    and self.cp.front_line_active_with(enemy_cp)
+                ):
                     advance_button = QPushButton("CHEAT: Advance")
                     advance_button.setProperty("style", "btn-danger")
                     layout.addWidget(advance_button)
@@ -52,15 +56,7 @@ class QGroundForcesStrategy(QGroupBox):
         self.setLayout(layout)
 
     def cheat_alter_front_line(self, enemy_point: ControlPoint, advance: bool) -> None:
-        amount = 0.2
-        if not advance:
-            amount *= -1
-        self.cp.base.affect_strength(amount)
-        enemy_point.base.affect_strength(-amount)
-        front_line = self.cp.front_line_with(enemy_point)
-        front_line.update_position()
-        events = GameUpdateEvents().update_front_line(front_line)
-        # Clear the ATO to replan missions affected by the front line.
-        self.game.initialize_turn(events)
+        events = GameUpdateEvents()
+        cheat_move_front_line(self.game, self.cp, enemy_point, events, advance=advance)
         EventStream.put_nowait(events)
         GameUpdateSignal.get_instance().updateGame(self.game)

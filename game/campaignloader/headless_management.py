@@ -5,6 +5,11 @@ from typing import Any, TypeVar
 from game import Game
 from game.ato.flighttype import FlightType
 from game.ato.launchchecks import packages_starting_before
+from game.campaigncheats import (
+    cheat_capture,
+    cheat_move_front_line,
+    cheat_toggle_runway,
+)
 from game.coalition import Coalition
 from game.config import RUNWAY_REPAIR_COST
 from game.dcs.groundunittype import GroundUnitType
@@ -15,6 +20,7 @@ from game.purchaseadapter import (
     GroundUnitPurchaseAdapter,
     PurchaseAdapter,
 )
+from game.sim import GameUpdateEvents
 from game.squadrons import Squadron
 from game.squadrons.pilot import Pilot, PilotStatus
 from game.theater import ControlPoint
@@ -41,6 +47,26 @@ def repair_runway(game: Game, base_id: str) -> dict:
     }
 
 
+def edit_base_cheat(game: Game, base_id: str, action: str) -> dict:
+    base = next(
+        (cp for cp in game.theater.controlpoints if str(cp.id) == base_id), None
+    )
+    if base is None:
+        raise ValueError(f"Unknown base: {base_id}. Use 'bases list'.")
+    events = GameUpdateEvents()
+    if action == "cheat-capture":
+        cheat_capture(game, base, events)
+    else:
+        cheat_toggle_runway(game, base, events)
+    return {
+        "base_id": base_id,
+        "side": base.captured.name.lower(),
+        "runway_operational": base.runway_is_operational(),
+        "repair_turns_remaining": base.runway_status.repair_turns_remaining,
+        "game_state": game.check_win_loss().name.lower(),
+    }
+
+
 def describe_front_line(base: ControlPoint, opponent: ControlPoint) -> dict:
     return {
         "base_id": str(base.id),
@@ -49,6 +75,8 @@ def describe_front_line(base: ControlPoint, opponent: ControlPoint) -> dict:
         "opponent": opponent.name,
         "active": base.front_line_active_with(opponent),
         "stance": base.combat_stance_against(opponent).name,
+        "base_strength": base.base.strength,
+        "opponent_strength": opponent.base.strength,
     }
 
 
@@ -64,9 +92,9 @@ def front_lines(game: Game) -> dict:
     }
 
 
-def set_front_line_stance(
-    game: Game, base_id: str, opponent_id: str, stance: CombatStance
-) -> dict:
+def front_line_bases(
+    game: Game, base_id: str, opponent_id: str
+) -> tuple[ControlPoint, ControlPoint]:
     base = blue_base(game, base_id)
     opponent = next(
         (cp for cp in base.connected_points if str(cp.id) == opponent_id), None
@@ -75,7 +103,20 @@ def set_front_line_stance(
         raise ValueError(
             f"Unknown connected opponent: {opponent_id}. Use 'frontlines list'."
         )
+    return base, opponent
+
+
+def set_front_line_stance(
+    game: Game, base_id: str, opponent_id: str, stance: CombatStance
+) -> dict:
+    base, opponent = front_line_bases(game, base_id, opponent_id)
     base.set_blue_combat_stance(opponent, stance)
+    return describe_front_line(base, opponent)
+
+
+def move_front_line(game: Game, base_id: str, opponent_id: str, advance: bool) -> dict:
+    base, opponent = front_line_bases(game, base_id, opponent_id)
+    cheat_move_front_line(game, base, opponent, GameUpdateEvents(), advance=advance)
     return describe_front_line(base, opponent)
 
 

@@ -238,10 +238,11 @@ def parse_args() -> argparse.Namespace:
             sides += ("neutral",)
         listing.add_argument("--side", choices=sides, default="all")
         if name == "bases":
-            repair = group_actions.add_parser("repair-runway")
-            repair.add_argument("--work-dir", required=True, type=Path)
-            repair.add_argument("--base", required=True)
-            repair.add_argument("--invalidate-export", action="store_true")
+            for action in ("repair-runway", "cheat-runway", "cheat-capture"):
+                base_edit = group_actions.add_parser(action)
+                base_edit.add_argument("--work-dir", required=True, type=Path)
+                base_edit.add_argument("--base", required=True)
+                base_edit.add_argument("--invalidate-export", action="store_true")
         if name == "squadrons":
             for action in ("catalog", "add", "remove", "replace"):
                 edit_squadron = group_actions.add_parser(action)
@@ -532,21 +533,27 @@ def parse_args() -> argparse.Namespace:
     reschedule = plan_actions.add_parser("reschedule")
     reschedule.add_argument("--work-dir", required=True, type=Path)
     reschedule.add_argument("--invalidate-export", action="store_true")
-    frontlines = commands.add_parser(
-        "frontlines", help="Manage campaign front-line stances."
-    )
+    frontlines = commands.add_parser("frontlines", help="Manage campaign front lines.")
     frontline_actions = frontlines.add_subparsers(dest="action", required=True)
     frontline_actions.add_parser("list").add_argument(
         "--work-dir", required=True, type=Path
     )
-    set_stance = frontline_actions.add_parser("set-stance")
-    set_stance.add_argument("--work-dir", required=True, type=Path)
-    set_stance.add_argument("--base", required=True)
-    set_stance.add_argument("--opponent", required=True)
-    set_stance.add_argument(
-        "--stance", choices=[stance.name for stance in CombatStance], required=True
-    )
-    set_stance.add_argument("--invalidate-export", action="store_true")
+    for action in ("set-stance", "cheat-move"):
+        front_line_edit = frontline_actions.add_parser(action)
+        front_line_edit.add_argument("--work-dir", required=True, type=Path)
+        front_line_edit.add_argument("--base", required=True)
+        front_line_edit.add_argument("--opponent", required=True)
+        front_line_edit.add_argument("--invalidate-export", action="store_true")
+        if action == "set-stance":
+            front_line_edit.add_argument(
+                "--stance",
+                choices=[stance.name for stance in CombatStance],
+                required=True,
+            )
+        else:
+            front_line_edit.add_argument(
+                "--direction", choices=("advance", "retreat"), required=True
+            )
     map_parser = commands.add_parser(
         "map", help="Inspect the campaign map and plan destinations."
     )
@@ -1054,6 +1061,16 @@ def main() -> int:
                         lambda game: headless_management.repair_runway(game, args.base),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "bases" and args.action in (
+                    "cheat-runway",
+                    "cheat-capture",
+                ):
+                    result = campaign.edit(
+                        lambda game: headless_management.edit_base_cheat(
+                            game, args.base, args.action
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "squadrons" and args.action in (
                     "add",
                     "replace",
@@ -1114,6 +1131,13 @@ def main() -> int:
                     result = campaign.edit(
                         lambda game: headless_management.set_front_line_stance(
                             game, args.base, args.opponent, CombatStance[args.stance]
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "frontlines" and args.action == "cheat-move":
+                    result = campaign.edit(
+                        lambda game: headless_management.move_front_line(
+                            game, args.base, args.opponent, args.direction == "advance"
                         ),
                         invalidate_export=args.invalidate_export,
                     )

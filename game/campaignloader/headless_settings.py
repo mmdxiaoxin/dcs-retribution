@@ -22,6 +22,16 @@ from game.settings.preset import read_preset
 from game.sim import GameUpdateEvents
 
 
+CHEAT_OPTIONS = {
+    "enable_air_wing_adjustments",
+    "enable_base_capture_cheat",
+    "enable_enemy_buy_sell",
+    "enable_frontline_cheats",
+    "enable_runway_state_cheat",
+    "enable_transfer_cheat",
+}
+
+
 def setting_value(name: str, description: OptionDescription, value: Any) -> Any:
     if isinstance(description, BooleanOption) and type(value) is bool:
         return value
@@ -64,17 +74,20 @@ def apply_options(settings: Settings, values: dict) -> bool:
         if name == "plugins":
             apply_plugins(settings, value)
             continue
-        if name == "enable_air_wing_adjustments":
+        if name in CHEAT_OPTIONS:
             if type(value) is not bool:
-                raise ValueError("enable_air_wing_adjustments must be a boolean.")
-            settings.enable_air_wing_adjustments = value
+                raise ValueError(f"{name} must be a boolean.")
+            edits[name] = value
             continue
         if name not in descriptions:
             raise ValueError(f"Unknown campaign setting: {name}.")
         edits[name] = setting_value(name, descriptions[name], value)
     for name, value in edits.items():
         setattr(settings, name, value)
-    return any(descriptions[name].causes_expensive_game_update for name in edits)
+    return any(
+        descriptions[name].causes_expensive_game_update
+        for name in edits.keys() & descriptions.keys()
+    )
 
 
 def apply_plugins(settings: Settings, values: Any) -> None:
