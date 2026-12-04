@@ -39,6 +39,7 @@ from game.campaignloader.airwing_preset import (
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.campaignairwingconfig import DEFAULT_SQUADRON_SIZE
 from game.campaignloader.creation import create_campaign_game
+from game.campaignloader.faction_preset import edit_faction, resolve_faction
 from game.campaignloader.headless_generation import campaign_options
 from game.campaignloader.headless import (
     HeadlessCampaign,
@@ -67,6 +68,20 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("catalog", help="List bundled campaigns and faction names.")
+    factions = commands.add_parser("factions", help="Inspect and save faction presets.")
+    faction_actions = factions.add_subparsers(dest="action", required=True)
+    for action in ("show", "export"):
+        faction = faction_actions.add_parser(action)
+        source = faction.add_mutually_exclusive_group(required=True)
+        source.add_argument("--name", help="Faction name from catalog.")
+        source.add_argument("--from-file", type=Path, help="Existing faction preset.")
+        if action == "export":
+            faction.add_argument(
+                "--overrides", type=Path, help="JSON fields to replace."
+            )
+            faction.add_argument(
+                "--file", type=Path, required=True, help="Output JSON."
+            )
     generate = commands.add_parser(
         "generate", help="Create a save and first-turn .miz."
     )
@@ -83,12 +98,16 @@ def parse_args() -> argparse.Namespace:
         "--blue-air-wing", type=Path, help="Blue air-wing preset YAML."
     )
     generate.add_argument("--red-air-wing", type=Path, help="Red air-wing preset YAML.")
-    generate.add_argument(
-        "--blue", help="Override the campaign's recommended blue faction."
-    )
-    generate.add_argument(
-        "--red", help="Override the campaign's recommended red faction."
-    )
+    for side in ("blue", "red"):
+        faction = generate.add_mutually_exclusive_group()
+        faction.add_argument(
+            f"--{side}", help=f"Override the campaign's recommended {side} faction."
+        )
+        faction.add_argument(
+            f"--{side}-faction-file",
+            type=Path,
+            help=f"Use a custom {side} faction preset.",
+        )
     generate.add_argument(
         "--date", type=date.fromisoformat, help="Start date (YYYY-MM-DD)."
     )
@@ -619,6 +638,22 @@ def catalog() -> dict[str, object]:
     return {"campaigns": campaigns, "factions": factions}
 
 
+def faction_preset(args: argparse.Namespace) -> dict[str, object]:
+    with TemporaryDirectory(prefix="retribution-faction-") as directory:
+        persistency.setup(directory, prefer_liberation_payloads=False, port=16880)
+        faction = resolve_faction(args.name, args.from_file)
+        if args.action == "show":
+            return {"faction": faction.to_dict()}
+        if args.overrides:
+            faction = edit_faction(faction, args.overrides)
+        file = args.file.resolve()
+        file.write_text(
+            json.dumps(faction.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return {"name": faction.name, "file": str(file)}
+
+
 def add_blue_player_flights(game: Game, remaining: int) -> list[Package]:
     packages = []
     for squadron in game.blue.air_wing.iter_squadrons():
@@ -719,13 +754,12 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
         staging_dir = Path(directory)
         prepare_profile(staging_dir / "profile")
         campaign = Campaign.from_file(args.campaign)
-        blue = args.blue or campaign.recommended_player_faction
-        red = args.red or campaign.recommended_enemy_faction
-        for faction in (blue, red):
-            if faction not in FACTIONS.factions:
-                raise ValueError(
-                    f"Unknown faction {faction!r}. Use 'catalog' to list factions."
-                )
+        blue = resolve_faction(
+            args.blue or campaign.recommended_player_faction, args.blue_faction_file
+        )
+        red = resolve_faction(
+            args.red or campaign.recommended_enemy_faction, args.red_faction_file
+        )
         start_date = args.date or campaign.recommended_start_date or date.today()
         config = (
             json.loads(args.config.read_text(encoding="utf-8-sig"))
@@ -764,8 +798,8 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
         )
     return {
         "campaign": campaign.name,
-        "blue": blue,
-        "red": red,
+        "blue": blue.name,
+        "red": red.name,
         "date": start_date.isoformat(),
         "save": str(save_path),
         **mission,
@@ -931,6 +965,8 @@ def main() -> int:
             load_mods()
             if args.command == "catalog":
                 result = catalog()
+            elif args.command == "factions":
+                result = faction_preset(args)
             elif args.command == "generate":
                 result = generate(args)
             elif args.command == "import-save":

@@ -35,6 +35,30 @@ THIS_DIR = Path(__file__).parent
 RESOURCES_DIR = THIS_DIR / "resources"
 
 
+def test_faction_preset_preserves_building_set_and_carrier_names():
+    carrier = "CVN-74 John C. Stennis"
+    faction = Faction.from_dict(
+        {
+            "name": "Test faction",
+            "country": "USA",
+            "building_set": "ww2ally",
+            "naval_units": [carrier],
+            "carriers": {carrier: ["Test carrier"]},
+            "locales": ["en_GB"],
+            "weapons_introduction_year_overrides": {"Test weapon": 1944},
+        }
+    )
+    data = faction.to_dict()
+    assert data["carriers"] == {carrier: ["Test carrier"]}
+    assert data["locales"] == ["en_GB"]
+    assert data["weapons_introduction_year_overrides"] == {"Test weapon": 1944}
+
+    reloaded = Faction.from_dict(json.loads(json.dumps(data)))
+
+    assert reloaded.building_set == faction.building_set
+    assert reloaded.to_dict() == data
+
+
 class TestFactionLoader(unittest.TestCase):
     def setUp(self) -> None:
         pass

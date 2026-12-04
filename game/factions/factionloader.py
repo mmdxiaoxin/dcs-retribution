@@ -35,6 +35,15 @@ class FactionLoader:
             + [f for f in path.glob("*.yml") if f.is_file()]
         )
 
+    @staticmethod
+    def load_file(path: Path) -> Faction:
+        with path.open(encoding="utf-8-sig") as stream:
+            if path.suffix.lower() in {".yaml", ".yml"}:
+                data = yaml.safe_load(stream)
+            else:
+                data = json.load(stream)
+        return Faction.from_dict(data)
+
     @classmethod
     def load_factions(cls: Type[FactionLoader]) -> Dict[str, Faction]:
         user_faction_path = persistency.factions_dir()
@@ -45,13 +54,9 @@ class FactionLoader:
 
         for f in files:
             try:
-                with f.open("r", encoding="utf-8") as fdata:
-                    if "yml" in f.name or "yaml" in f.name:
-                        data = yaml.safe_load(fdata)
-                    else:
-                        data = json.load(fdata)
-                    factions[data["name"]] = Faction.from_dict(data)
-                    logging.info("Loaded faction : " + str(f))
+                faction = cls.load_file(f)
+                factions[faction.name] = faction
+                logging.info("Loaded faction : " + str(f))
             except Exception:
                 logging.exception(f"Unable to load faction : {f}")
 

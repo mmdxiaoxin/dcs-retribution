@@ -5,7 +5,7 @@ from dcs.liveries.liverycache import LiveryCache
 from dcs.payloads import PayloadDirectories
 
 from game import Game
-from game.factions import FACTIONS
+from game.factions import FACTIONS, Faction
 from game.settings import Settings
 from game.theater.start_generator import GameGenerator, GeneratorSettings, ModSettings
 
@@ -32,8 +32,8 @@ def inject_custom_payloads(user_path: Path, *, bundled_only: bool = False) -> No
 
 def create_campaign_game(
     campaign: Campaign,
-    blue: str,
-    red: str,
+    blue: str | Faction,
+    red: str | Faction,
     settings: Settings,
     start_date: datetime,
     *,
@@ -51,8 +51,8 @@ def create_campaign_game(
     blue_air_wing: Path | None = None,
     red_air_wing: Path | None = None,
 ) -> Game:
-    blue_faction = FACTIONS[blue]
-    red_faction = FACTIONS[red]
+    blue_faction = FACTIONS[blue] if isinstance(blue, str) else blue
+    red_faction = FACTIONS[red] if isinstance(red, str) else red
     theater = campaign.load_theater(advanced_iads)
     generator = GameGenerator(
         blue_faction,
