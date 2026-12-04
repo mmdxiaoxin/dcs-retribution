@@ -263,6 +263,7 @@ def parse_args() -> argparse.Namespace:
         target = assignment.add_mutually_exclusive_group(required=True)
         target.add_argument("--flight")
         target.add_argument("--package", type=int)
+        target.add_argument("--base")
         if action == "set":
             assignment.add_argument("--frequency")
             assignment.add_argument("--modulation", choices=("AM", "FM"))
@@ -270,6 +271,9 @@ def parse_args() -> argparse.Namespace:
             assignment.add_argument("--callsign-number", type=int)
             assignment.add_argument("--tacan")
             assignment.add_argument("--tacan-name")
+            assignment.add_argument("--link4")
+            assignment.add_argument("--icls")
+            assignment.add_argument("--icls-name")
             assignment.add_argument("--invalidate-export", action="store_true")
     payload = commands.add_parser(
         "payload", help="Inspect and edit DCS aircraft payloads."

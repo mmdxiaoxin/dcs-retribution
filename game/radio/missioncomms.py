@@ -16,9 +16,16 @@ if TYPE_CHECKING:
 
 
 def frequency_ranges(container: object) -> list[RadioRange]:
-    if isinstance(container, Flight) and container.unit_type.intra_flight_radio is not None:
+    if (
+        isinstance(container, Flight)
+        and container.unit_type.intra_flight_radio is not None
+    ):
         return list(container.unit_type.intra_flight_radio.ranges)
     return [RadioRange(MHz(30), MHz(400), kHz(25))]
+
+
+def link4_ranges() -> list[RadioRange]:
+    return [RadioRange(MHz(225), MHz(400), kHz(25))]
 
 
 def unavailable_blue_tacan(game: Game, exclude: object = None) -> set[TacanChannel]:
