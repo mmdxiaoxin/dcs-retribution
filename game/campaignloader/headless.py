@@ -2,6 +2,8 @@
 
 import json
 import pickle
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -88,6 +90,20 @@ class HeadlessCampaign:
             (receipt.parent for receipt in self.turns.glob("*/settlement.json")),
             key=lambda path: int(path.name),
         )
+
+    @contextmanager
+    def inspect(self) -> Iterator[tuple[Game, Path, dict | None]]:
+        with self.lock, TemporaryDirectory(prefix="retribution-inspect-") as profile:
+            prepare_profile(Path(profile))
+            turns = self.settled_turns()
+            current_turn = turns[-1] if turns else self.initial_turn
+            export = current_turn / "export" if turns else self.initial_turn
+            save = current_turn / "campaign.retribution"
+            game = persistency.load_game(str(save))
+            if game is None:
+                raise RuntimeError(f"Could not load the current campaign save: {save}")
+            mission = read_export(export) if (export / "mission.json").is_file() else None
+            yield game, save, mission
 
     def export_mission(self) -> dict:
         with self.lock:

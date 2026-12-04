@@ -1,0 +1,115 @@
+"""Serializable views of a campaign save for the CLI."""
+
+from dataclasses import asdict
+from pathlib import Path
+
+from game import Game
+from game.settings import Settings
+from game.theater import ControlPoint
+
+
+def inventory(base: ControlPoint) -> dict[str, int]:
+    return {unit.name: count for unit, count in base.base.armor.items()}
+
+
+def status(game: Game, save: Path, export: dict | None) -> dict:
+    return {
+        "campaign": game.campaign_name,
+        "theater": game.theater.terrain.name,
+        "turn": game.turn,
+        "state": game.check_win_loss().name.lower(),
+        "start_time": game.conditions.start_time.isoformat(),
+        "save": str(save),
+        "export": export,
+        "coalitions": {
+            coalition.player.name.lower(): {
+                "faction": coalition.faction.name,
+                "budget": coalition.budget,
+                "packages": len(coalition.ato.packages),
+            }
+            for coalition in game.coalitions
+        },
+        "front_lines": [
+            {
+                "id": str(front.id),
+                "blue_base": front.blue_cp.name,
+                "red_base": front.red_cp.name,
+                "blue_armor": front.blue_cp.base.total_armor,
+                "red_armor": front.red_cp.base.total_armor,
+            }
+            for front in game.theater.conflicts()
+        ],
+    }
+
+
+def bases(game: Game, side: str) -> list[dict]:
+    return [
+        {
+            "id": str(base.id),
+            "name": base.name,
+            "side": base.captured.name.lower(),
+            "runway_operational": base.runway_is_operational(),
+            "armor": inventory(base),
+            "ground_orders": {
+                unit.name: count for unit, count in base.ground_unit_orders.units.items()
+            },
+        }
+        for base in game.theater.controlpoints
+        if side in ("all", base.captured.name.lower())
+    ]
+
+
+def squadrons(game: Game, side: str) -> list[dict]:
+    return [
+        {
+            "id": str(squadron.id),
+            "name": squadron.name,
+            "side": coalition.player.name.lower(),
+            "aircraft": squadron.aircraft.variant_id,
+            "flyable": squadron.aircraft.flyable,
+            "base_id": str(squadron.location.id),
+            "base": squadron.location.name,
+            "owned_aircraft": squadron.owned_aircraft,
+            "untasked_aircraft": squadron.untasked_aircraft,
+            "pending_deliveries": squadron.pending_deliveries,
+            "available_pilots": squadron.number_of_available_pilots,
+        }
+        for coalition in game.coalitions
+        if side in ("all", coalition.player.name.lower())
+        for squadron in coalition.air_wing.iter_squadrons()
+    ]
+
+
+def packages(game: Game, side: str) -> list[dict]:
+    return [
+        {
+            "index": index,
+            "side": coalition.player.name.lower(),
+            "name": package.custom_name,
+            "target": package.target.name,
+            "time_over_target": package.time_over_target.isoformat(),
+            "flights": [
+                {
+                    "id": str(flight.id),
+                    "type": flight.flight_type.value,
+                    "aircraft": flight.unit_type.variant_id,
+                    "squadron_id": str(flight.squadron.id),
+                    "departure_id": str(flight.departure.id),
+                    "start_type": flight.start_type.value,
+                    "aircraft_count": flight.count,
+                    "player_slots": flight.client_count,
+                    "missing_pilots": flight.missing_pilots,
+                }
+                for flight in package.flights
+            ],
+        }
+        for coalition in game.coalitions
+        if side in ("all", coalition.player.name.lower())
+        for index, package in enumerate(coalition.ato.packages)
+    ]
+
+
+def settings(game: Game) -> dict:
+    return {
+        key: Settings.default_json(value) for key, value in asdict(game.settings).items()
+    }

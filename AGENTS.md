@@ -20,6 +20,18 @@ Use `--blue-player-slots COUNT` to require at least that many blue player seats.
 
 The CLI writes one JSON object to stdout on success and diagnostics to stderr. Check the exit code first. For `generate`, report the paths in `save` and `mission` and surface `warnings`, including when `blue_client_slots` is zero. A mission can be exported with zero player seats. The save captures the initialized campaign before the mission simulation starts.
 
+## Inspecting the current turn
+
+```powershell
+python -m game.cli status --work-dir build/headless-demo-001
+python -m game.cli bases list --side blue --work-dir build/headless-demo-001
+python -m game.cli squadrons list --side blue --work-dir build/headless-demo-001
+python -m game.cli packages list --side blue --work-dir build/headless-demo-001
+python -m game.cli settings show --work-dir build/headless-demo-001
+```
+
+Use the base, squadron, and flight IDs from the JSON when referring to those objects. Package indexes refer to the listed coalition's current order. The queries load the current campaign save and leave its contents intact.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.

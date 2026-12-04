@@ -17,6 +17,7 @@ from game import Game, persistency
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
+from game.campaignloader import headless_queries
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless import (
@@ -72,6 +73,19 @@ def parse_args() -> argparse.Namespace:
     apply.add_argument(
         "--results", required=True, type=Path, help="DCS state JSON file."
     )
+    status = commands.add_parser("status", help="Show the current campaign and turn.")
+    status.add_argument("--work-dir", required=True, type=Path)
+    for name in ("bases", "squadrons", "packages"):
+        group = commands.add_parser(name, help=f"Inspect campaign {name}.")
+        listing = group.add_subparsers(dest="action", required=True).add_parser("list")
+        listing.add_argument("--work-dir", required=True, type=Path)
+        sides = ("all", "blue", "red")
+        if name == "bases":
+            sides += ("neutral",)
+        listing.add_argument("--side", choices=sides, default="all")
+    settings = commands.add_parser("settings", help="Inspect campaign settings.")
+    show = settings.add_subparsers(dest="action", required=True).add_parser("show")
+    show.add_argument("--work-dir", required=True, type=Path)
     return parser.parse_args()
 
 
@@ -280,8 +294,27 @@ def main() -> int:
                 campaign = HeadlessCampaign(args.work_dir)
                 if args.command == "export-mission":
                     result = campaign.export_mission()
-                else:
+                elif args.command == "apply-results":
                     result = campaign.apply_results(args.results)
+                else:
+                    with campaign.inspect() as (game, save, export):
+                        queries = {
+                            "bases": headless_queries.bases,
+                            "squadrons": headless_queries.squadrons,
+                            "packages": headless_queries.packages,
+                        }
+                        if args.command == "status":
+                            result = headless_queries.status(game, save, export)
+                        elif args.command == "settings":
+                            result = {
+                                "turn": game.turn,
+                                "settings": headless_queries.settings(game),
+                            }
+                        else:
+                            result = {
+                                "turn": game.turn,
+                                args.command: queries[args.command](game, args.side),
+                            }
     except Timeout:
         logging.error("Another command is already updating this campaign workspace.")
         return 1
