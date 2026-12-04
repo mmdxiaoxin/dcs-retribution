@@ -325,7 +325,10 @@ def parse_args() -> argparse.Namespace:
     show_flight = flight_actions.add_parser("show")
     show_flight.add_argument("--work-dir", required=True, type=Path)
     show_flight.add_argument("--flight", required=True)
-    for action in ("add", "update", "remove", "clone"):
+    squadron_options = flight_actions.add_parser("squadron-options")
+    squadron_options.add_argument("--work-dir", required=True, type=Path)
+    squadron_options.add_argument("--flight", required=True)
+    for action in ("add", "update", "remove", "clone", "reassign"):
         flight = flight_actions.add_parser(action)
         flight.add_argument("--work-dir", required=True, type=Path)
         flight.add_argument("--invalidate-export", action="store_true")
@@ -337,6 +340,8 @@ def parse_args() -> argparse.Namespace:
             flight.add_argument("--name")
         else:
             flight.add_argument("--flight", required=True)
+        if action == "reassign":
+            flight.add_argument("--squadron", required=True)
         if action == "update":
             flight.add_argument("--name")
             divert = flight.add_mutually_exclusive_group()
@@ -781,6 +786,8 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
         return headless_flights.remove_flight(game, args.flight)
     if args.action == "clone":
         return headless_flights.clone_flight(game, args.flight)
+    if args.action == "reassign":
+        return headless_flights.change_squadron(game, args.flight, args.squadron)
     if args.action == "assign-pilot":
         return headless_flights.assign_pilot(game, args.flight, args.slot, args.pilot)
     if args.action == "update":
@@ -1103,6 +1110,7 @@ def main() -> int:
                 elif args.command in ("packages", "flights") and args.action not in (
                     "list",
                     "show",
+                    "squadron-options",
                 ):
                     result = campaign.edit(
                         lambda game: edit_mission_plan(game, args),
@@ -1197,8 +1205,13 @@ def main() -> int:
                             else:
                                 result = headless_queries.validate_plan(game)
                         elif args.command == "flights":
-                            flight = headless_flights.blue_flight(game, args.flight)
-                            result = headless_flights.flight_details(game, flight)
+                            if args.action == "squadron-options":
+                                result = headless_flights.squadron_options(
+                                    game, args.flight
+                                )
+                            else:
+                                flight = headless_flights.blue_flight(game, args.flight)
+                                result = headless_flights.flight_details(game, flight)
                         elif args.command == "frontlines":
                             result = headless_management.front_lines(game)
                         elif args.command == "ground-objects":

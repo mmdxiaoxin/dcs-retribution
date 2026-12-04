@@ -171,6 +171,21 @@ class PackageModel(QAbstractListModel):
         """Removes the flight at the given index from the package."""
         self.cancel_or_abort_flight(self.flight_at_index(index))
 
+    def reassign_flight(self, flight: Flight, squadron: Squadron) -> Flight:
+        from game.ato.reassignment import reassign_flight
+
+        with self.game_model.sim_controller.paused_sim():
+            self.beginResetModel()
+            try:
+                replacement = reassign_flight(
+                    flight, squadron, self.game_model.sim_controller.current_time_in_sim
+                )
+            finally:
+                self.endResetModel()
+            self.game_model.init_comms_registry()
+            self.tot_changed.emit()
+            return replacement
+
     def cancel_or_abort_flight(self, flight: Flight) -> None:
         with self.game_model.sim_controller.paused_sim():
             if flight.state.cancelable:

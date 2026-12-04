@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from game import Game
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
+from game.ato.reassignment import reassign_flight, reassignment_candidates
 from game.ato.starttype import StartType
 from game.commander.manualpackage import (
     NO_CAS_SUPPORT,
@@ -179,6 +180,29 @@ def clone_flight(game: Game, flight_id: str) -> dict:
     clone = Flight.clone_flight(source)
     source.package.add_flight(clone)
     return flight_details(game, clone)
+
+
+def squadron_options(game: Game, flight_id: str) -> dict:
+    flight = blue_flight(game, flight_id)
+    return {
+        "flight_id": flight_id,
+        "squadrons": [
+            {
+                "id": str(squadron.id),
+                "name": squadron.name,
+                "aircraft": squadron.aircraft.variant_id,
+                "base": squadron.location.name,
+            }
+            for squadron in reassignment_candidates(flight)
+        ],
+    }
+
+
+def change_squadron(game: Game, flight_id: str, squadron_id: str) -> dict:
+    flight = blue_flight(game, flight_id)
+    squadron = blue_squadron(game, squadron_id)
+    replacement = reassign_flight(flight, squadron, game.conditions.start_time)
+    return {**flight_details(game, replacement), "replaced_flight_id": flight_id}
 
 
 def flight_task(name: str) -> FlightType:
