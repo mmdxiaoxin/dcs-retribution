@@ -15,13 +15,20 @@ from filelock import FileLock
 from game import Game, Migrator, persistency
 from game.ato.launchchecks import flights_missing_pilots
 from game.debriefing import Debriefing
-from game.settings.settings import FastForwardStopCondition
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
 from game.theater.player import Player
 from game.unitmap import UnitMap
 
 from .creation import inject_custom_payloads
+from .headless_simulation import (
+    SIMULATION_CHECKPOINT,
+    advance_simulation,
+    load_simulation,
+    save_simulation,
+    sim_status,
+    start_simulation,
+)
 
 
 def prepare_profile(profile: Path) -> None:
@@ -51,26 +58,16 @@ def write_export(
     *,
     minimum_slots: int = 0,
     simulate_seconds: int = 0,
+    checkpoint: MissionSimulation | None = None,
 ) -> None:
+    if checkpoint is not None:
+        game = checkpoint.game
     if missing := flights_missing_pilots(game.blue.ato):
         ids = ", ".join(str(flight.id) for flight in missing)
         raise ValueError(f"Blue flights are missing pilots: {ids}. Use 'plan validate'.")
     mission_id = str(uuid4())
-    simulation = MissionSimulation(game)
-    simulation.begin_simulation()
-    stopped = False
-    if (
-        simulate_seconds
-        and game.settings.fast_forward_stop_condition is FastForwardStopCondition.DISABLED
-    ):
-        raise ValueError("Fast forward is disabled in this campaign's settings.")
-    for _ in range(simulate_seconds):
-        events = simulation.tick(
-            GameUpdateEvents(), game.settings.combat_resolution_method, force_continue=False
-        )
-        if events.simulation_complete:
-            stopped = True
-            break
+    simulation = checkpoint or start_simulation(game)
+    advance_simulation(simulation, simulate_seconds)
     simulation.generate_miz(directory / mission_name, mission_id=mission_id)
     assert simulation.unit_map is not None
     client_slots = count_blue_player_slots(simulation.unit_map)
@@ -98,9 +95,11 @@ def write_export(
             "elapsed_seconds": int(
                 (simulation.time - game.conditions.start_time).total_seconds()
             ),
-            "reached_stop_condition": stopped,
+            "reached_stop_condition": simulation.completed,
         },
     }
+    if checkpoint is not None:
+        metadata["simulation"]["source"] = "checkpoint"
     (directory / "mission.json").write_text(json.dumps(metadata), encoding="utf-8")
 
 
@@ -253,6 +252,57 @@ class HeadlessCampaign:
                     raise
         return {"turn": game.turn, "save": str(destination)}
 
+    def simulation_status(self) -> dict:
+        with self.inspect() as (game, save, _export):
+            path = save.parent / SIMULATION_CHECKPOINT
+            if path.is_file():
+                return sim_status(load_simulation(path))
+            return {"started": False, "turn": game.turn}
+
+    def update_simulation(
+        self,
+        change: Callable[[MissionSimulation], dict] | None = None,
+        *,
+        reset: bool = False,
+        invalidate_export: bool = False,
+    ) -> dict:
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".simulation-", dir=self.directory) as staging,
+        ):
+            turn = self.current_turn(self.settled_turns())
+            revision = self.current_revision(turn)
+            exported = (self.export_directory(revision) / "mission.json").is_file()
+            if exported and not invalidate_export:
+                raise ValueError(
+                    "The current mission is already exported. Use --invalidate-export "
+                    "to change the simulation and retire that mission ID."
+                )
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            checkpoint = revision / SIMULATION_CHECKPOINT
+            if checkpoint.is_file() and not reset:
+                simulation = load_simulation(checkpoint)
+            else:
+                simulation = start_simulation(self.load_save(revision))
+            result = change(simulation) if change else {}
+
+            if exported:
+                destination = self.next_revision(turn, revision)
+                draft = staging_dir / "draft"
+                draft.mkdir()
+                shutil.copyfile(
+                    revision / "campaign.retribution", draft / "campaign.retribution"
+                )
+                save_simulation(draft / SIMULATION_CHECKPOINT, simulation)
+                destination.parent.mkdir(exist_ok=True)
+                draft.rename(destination)
+            else:
+                temporary = staging_dir / SIMULATION_CHECKPOINT
+                save_simulation(temporary, simulation)
+                temporary.replace(checkpoint)
+            return {**sim_status(simulation), **result}
+
     def export_mission(
         self, *, simulate_seconds: int | None = None, invalidate_export: bool = False
     ) -> dict:
@@ -261,6 +311,11 @@ class HeadlessCampaign:
         with self.lock:
             turn = self.current_turn(self.settled_turns())
             revision = self.current_revision(turn)
+            checkpoint = revision / SIMULATION_CHECKPOINT
+            if checkpoint.is_file() and simulate_seconds is not None:
+                raise ValueError(
+                    "Use 'simulation step' to advance the paused simulation before export."
+                )
             export = self.export_directory(revision)
             replace = export.is_dir()
             if replace and not invalidate_export:
@@ -284,6 +339,8 @@ class HeadlessCampaign:
                     draft = staging_dir / "draft"
                     draft.mkdir()
                     write_save(game, draft / "campaign.retribution")
+                    if checkpoint.is_file():
+                        shutil.copyfile(checkpoint, draft / SIMULATION_CHECKPOINT)
                     artifacts = draft / "export"
                     export = destination / "export"
                 else:
@@ -294,6 +351,7 @@ class HeadlessCampaign:
                     artifacts,
                     f"turn-{game.turn}.miz",
                     simulate_seconds=simulate_seconds or 0,
+                    checkpoint=load_simulation(checkpoint) if checkpoint.is_file() else None,
                 )
                 if replace:
                     destination.parent.mkdir(exist_ok=True)

@@ -46,19 +46,21 @@ class MissionSimulation:
         combat_resolution_method: CombatResolutionMethod,
         force_continue: bool,
     ) -> GameUpdateEvents:
-        self.time += TICK
         if self.completed:
-            raise RuntimeError("Simulation already completed")
+            raise SimulationAlreadyCompletedError()
+        self.time += TICK
         if (
             self.game.settings.fast_forward_stop_condition
             == FastForwardStopCondition.DISABLED
         ):
             events.complete_simulation()
+            self.completed = True
             return events
 
         # Stop fast forward if there are no clients and the settings require a player to reach a certain state.
         if (
-            not self.game.ato_has_clients()
+            not force_continue
+            and not self.game.ato_has_clients()
             and self.game.settings.fast_forward_stop_condition
             in {
                 FastForwardStopCondition.PLAYER_TAKEOFF,
@@ -68,6 +70,7 @@ class MissionSimulation:
             }
         ):
             events.complete_simulation()
+            self.completed = True
             return events
 
         self.aircraft_simulation.on_game_tick(

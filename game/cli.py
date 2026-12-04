@@ -46,9 +46,11 @@ from game.campaignloader.headless import (
     write_save,
 )
 from game.campaignloader.headless_settings import apply_settings, import_settings_preset
+from game.campaignloader.headless_simulation import advance_simulation
 from game.factions import FACTIONS
 from game.ground_forces.combat_stance import CombatStance
 from game.settings.preset import write_preset
+from game.sim import MissionSimulation
 from game.theater import OffMapSpawn
 from game.theater.controlpoint import ParkingType
 from game.theater.player import Player
@@ -107,6 +109,18 @@ def parse_args() -> argparse.Namespace:
         help="Advance up to this many simulation seconds.",
     )
     export.add_argument("--invalidate-export", action="store_true")
+    simulation = commands.add_parser(
+        "simulation", help="Run and inspect a paused pre-mission simulation."
+    )
+    simulation_actions = simulation.add_subparsers(dest="action", required=True)
+    for action in ("start", "step", "status", "reset"):
+        sim = simulation_actions.add_parser(action)
+        sim.add_argument("--work-dir", required=True, type=Path)
+        if action != "status":
+            sim.add_argument("--invalidate-export", action="store_true")
+        if action == "step":
+            sim.add_argument("--seconds", required=True, type=int)
+            sim.add_argument("--continue-past-stop", action="store_true")
     pretense = commands.add_parser(
         "export-pretense", help="Export a standalone Pretense campaign mission."
     )
@@ -802,6 +816,25 @@ def campaign_notes(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict
     return campaign.edit(update, invalidate_export=args.invalidate_export)
 
 
+def campaign_simulation(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict:
+    if args.action == "status":
+        return campaign.simulation_status()
+    if args.action != "step":
+        return campaign.update_simulation(
+            reset=args.action == "reset", invalidate_export=args.invalidate_export
+        )
+    if args.seconds <= 0:
+        raise ValueError("Simulation steps require a positive number of seconds.")
+
+    def step(simulation: MissionSimulation) -> dict:
+        advance_simulation(
+            simulation, args.seconds, force_continue=args.continue_past_stop
+        )
+        return {}
+
+    return campaign.update_simulation(step, invalidate_export=args.invalidate_export)
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -824,6 +857,8 @@ def main() -> int:
                     result = air_wing_preset(campaign, args)
                 elif args.command == "notes":
                     result = campaign_notes(campaign, args)
+                elif args.command == "simulation":
+                    result = campaign_simulation(campaign, args)
                 elif args.command == "export-mission":
                     result = campaign.export_mission(
                         simulate_seconds=args.simulate_seconds,
