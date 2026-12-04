@@ -194,7 +194,11 @@ class Faction:
         return list(self.aircraft.union(self.awacs.union(self.tankers)))
 
     @classmethod
-    def from_dict(cls: Type[Faction], json: Dict[str, Any]) -> Faction:
+    def from_dict(
+        cls: Type[Faction],
+        json: Dict[str, Any],
+        custom_groups: dict[str, ForceGroup] | None = None,
+    ) -> Faction:
         try:
             country = country_with_name(json["country"])
         except KeyError as ex:
@@ -242,7 +246,10 @@ class Faction:
         }
 
         faction.preset_groups = [
-            ForceGroup.from_preset_group(g) for g in json.get("preset_groups", [])
+            custom_groups[g]
+            if custom_groups and g in custom_groups
+            else ForceGroup.from_preset_group(g)
+            for g in json.get("preset_groups", [])
         ]
 
         faction.requirements = json.get("requirements", {})
@@ -1009,10 +1016,20 @@ class Faction:
                 if i.display_name == name:
                     aircraft_set.remove(i)
 
+    def set_preset_group(self, group: ForceGroup) -> None:
+        for index, existing in enumerate(self.preset_groups):
+            if existing.name == group.name:
+                self.preset_groups[index] = group
+                break
+        else:
+            self.preset_groups.append(group)
+        self.__dict__.pop("accessible_units", None)
+
     def remove_preset(self, name: str) -> None:
-        for pg in self.preset_groups:
-            if pg.name == name:
-                self.preset_groups.remove(pg)
+        self.preset_groups[:] = [
+            group for group in self.preset_groups if group.name != name
+        ]
+        self.__dict__.pop("accessible_units", None)
 
     def remove_vehicle(self, name: str) -> None:
         for sequence in [

@@ -14,6 +14,7 @@ from filelock import Timeout
 from yaml import YAMLError
 
 from game import Game, persistency
+from game.armedforces.forcegroup import ForceGroup
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
@@ -25,6 +26,7 @@ from game.campaignloader import (
     headless_comms,
     headless_diagnostics,
     headless_flights,
+    headless_forcegroups,
     headless_groundobjects,
     headless_groundpurchase,
     headless_layouts,
@@ -78,6 +80,14 @@ def parse_args() -> argparse.Namespace:
         source = faction.add_mutually_exclusive_group(required=True)
         source.add_argument("--name", help="Faction name from catalog.")
         source.add_argument("--from-file", type=Path, help="Existing faction preset.")
+        faction.add_argument("--layouts-dir", type=Path, help="Custom ground layouts.")
+        faction.add_argument(
+            "--force-group",
+            type=Path,
+            action="append",
+            default=[],
+            help="Custom preset group YAML. Repeatable.",
+        )
         if action == "export":
             faction.add_argument(
                 "--overrides", type=Path, help="JSON fields to replace."
@@ -105,6 +115,13 @@ def parse_args() -> argparse.Namespace:
     )
     generate.add_argument("--red-air-wing", type=Path, help="Red air-wing preset YAML.")
     for side in ("blue", "red"):
+        generate.add_argument(
+            f"--{side}-force-group",
+            type=Path,
+            action="append",
+            default=[],
+            help=f"Import a preset group YAML into the {side} faction. Repeatable.",
+        )
         faction = generate.add_mutually_exclusive_group()
         faction.add_argument(
             f"--{side}", help=f"Override the campaign's recommended {side} faction."
@@ -212,6 +229,22 @@ def parse_args() -> argparse.Namespace:
         "--reset", action="store_true", help="Clear custom layouts."
     )
     layout_import.add_argument("--invalidate-export", action="store_true")
+    force_groups = commands.add_parser(
+        "force-groups", help="Manage faction preset groups."
+    )
+    group_actions = force_groups.add_subparsers(dest="action", required=True)
+    for action in ("list", "add", "remove"):
+        group = group_actions.add_parser(action)
+        group.add_argument("--work-dir", required=True, type=Path)
+        group.add_argument("--side", choices=("blue", "red"), default="blue")
+        if action != "list":
+            group.add_argument("--invalidate-export", action="store_true")
+        if action == "add":
+            source = group.add_mutually_exclusive_group(required=True)
+            source.add_argument("--name")
+            source.add_argument("--file", type=Path)
+        if action == "remove":
+            group.add_argument("--name", required=True)
     export_save = commands.add_parser(
         "export-save", help="Copy the current campaign save."
     )
@@ -676,7 +709,11 @@ def catalog() -> dict[str, object]:
 def faction_preset(args: argparse.Namespace) -> dict[str, object]:
     with TemporaryDirectory(prefix="retribution-faction-") as directory:
         persistency.setup(directory, prefer_liberation_payloads=False, port=16880)
-        faction = resolve_faction(args.name, args.from_file)
+        layouts = (
+            LayoutLoader.read_directory(args.layouts_dir) if args.layouts_dir else {}
+        )
+        groups = [ForceGroup.load_file(file, layouts) for file in args.force_group]
+        faction = resolve_faction(args.name, args.from_file, groups)
         if args.action == "show":
             return {"faction": faction.to_dict()}
         if args.overrides:
@@ -794,11 +831,18 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
         staging_dir = Path(directory)
         prepare_profile(staging_dir / "profile")
         campaign = Campaign.from_file(args.campaign)
+        layouts = (
+            LayoutLoader.read_directory(args.layouts_dir) if args.layouts_dir else {}
+        )
         blue = resolve_faction(
-            args.blue or campaign.recommended_player_faction, args.blue_faction_file
+            args.blue or campaign.recommended_player_faction,
+            args.blue_faction_file,
+            [ForceGroup.load_file(file, layouts) for file in args.blue_force_group],
         )
         red = resolve_faction(
-            args.red or campaign.recommended_enemy_faction, args.red_faction_file
+            args.red or campaign.recommended_enemy_faction,
+            args.red_faction_file,
+            [ForceGroup.load_file(file, layouts) for file in args.red_force_group],
         )
         start_date = args.date or campaign.recommended_start_date or date.today()
         config = (
@@ -807,9 +851,6 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
             else {}
         )
         settings, options = campaign_options(campaign, config, args.settings_preset)
-        layouts = (
-            LayoutLoader.read_directory(args.layouts_dir) if args.layouts_dir else {}
-        )
         game = create_campaign_game(
             campaign,
             blue,
@@ -1031,6 +1072,17 @@ def main() -> int:
                     result = campaign.edit(
                         lambda game: headless_layouts.import_layouts(
                             game, args.directory
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "force-groups" and args.action != "list":
+                    result = campaign.edit(
+                        lambda game: headless_forcegroups.edit_force_groups(
+                            game,
+                            Player[args.side.upper()],
+                            args.action,
+                            args.name,
+                            getattr(args, "file", None),
                         ),
                         invalidate_export=args.invalidate_export,
                     )
@@ -1283,6 +1335,10 @@ def main() -> int:
                             )
                         elif args.command == "layouts":
                             result = headless_layouts.list_layouts(game)
+                        elif args.command == "force-groups":
+                            result = headless_forcegroups.list_force_groups(
+                                game, Player[args.side.upper()]
+                            )
                         elif args.command == "stats":
                             result = headless_queries.stats(game)
                         elif args.command == "messages":

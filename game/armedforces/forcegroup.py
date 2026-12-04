@@ -127,6 +127,12 @@ class ForceGroup:
         return self
 
     @classmethod
+    def preset_names(cls) -> list[str]:
+        if not cls._loaded:
+            cls._load_all()
+        return sorted(cls._by_name)
+
+    @classmethod
     def from_preset_group(cls, name: str) -> ForceGroup:
         if not cls._loaded:
             cls._load_all()
@@ -336,63 +342,73 @@ class ForceGroup:
 
     @classmethod
     def _process_path(cls, path: Path) -> None:
-        for file in path.glob("*.yaml"):
-            if not file.is_file():
-                raise RuntimeError(f"{file.name} is not a valid ForceGroup")
+        for file in sorted((*path.glob("*.yaml"), *path.glob("*.yml"))):
+            if file.is_file():
+                try:
+                    group = cls.load_file(file, strict=False)
+                except (ValueError, OSError) as error:
+                    logging.error("%s", error)
+                else:
+                    cls._by_name[group.name] = group
 
-            with file.open(encoding="utf-8") as data_file:
-                data = yaml.safe_load(data_file)
+    @classmethod
+    def load_file(
+        cls,
+        file: Path,
+        custom_layouts: dict[str, TgoLayout] | None = None,
+        *,
+        strict: bool = True,
+    ) -> ForceGroup:
+        def unknown(kind: str, name: str) -> None:
+            message = f"Unknown {kind} {name!r}"
+            if strict:
+                raise ValueError(message)
+            logging.error("%s in %s", message, file)
 
-            name = data["name"]
+        def names(key: str) -> list[str]:
+            values = data.get(key, [])
+            if not isinstance(values, list) or not all(
+                isinstance(value, str) and value.strip() for value in values
+            ):
+                raise ValueError(f"{key} must contain a list of names")
+            return values
 
-            group_tasks = [GroupTask.by_description(n) for n in data.get("tasks")]
-            if not group_tasks:
-                logging.error(f"ForceGroup {name} has no valid tasking")
-                continue
-
+        try:
+            data = yaml.safe_load(file.read_text(encoding="utf-8-sig"))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a YAML mapping")
+            name = data.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("A force group needs a name")
+            tasks = [GroupTask.by_description(task) for task in names("tasks")]
             units: list[UnitType[Any]] = []
-            for unit in data.get("units"):
+            for unit in names("units"):
                 if GroundUnitType.exists(unit):
                     units.append(GroundUnitType.named(unit))
                 elif ShipUnitType.exists(unit):
                     units.append(ShipUnitType.named(unit))
                 else:
-                    logging.error(f"Unit {unit} of ForceGroup {name} is invalid")
-            if len(units) == 0:
-                logging.error(f"ForceGroup {name} has no valid units")
-                continue
-
+                    unknown("unit", unit)
             statics = []
-            for static in data.get("statics", []):
+            for static in names("statics"):
                 static_type = static_type_from_name(static)
                 if static_type is None:
-                    logging.error(f"Static {static} for {file} is not valid")
+                    unknown("static", static)
                 else:
                     statics.append(static_type)
-
-            # Load layouts with better error handling
-            layout_names = data.get("layouts", [])
             layouts = []
-            for layout_name in layout_names:
-                try:
-                    layout = LAYOUTS.by_name(layout_name)
-                    layouts.append(layout)
-                except KeyError:
-                    logging.error(
-                        f"ForceGroup '{name}' in {file} references unknown layout '{layout_name}'. "
-                        f"Ensure you import layouts and check the layout's .miz file for correct group names."
-                    )
-
-            if not layouts:
-                logging.error(f"ForceGroup {name} has no valid layouts")
-                continue
-
-            force_group = ForceGroup(
-                name=name,
-                units=units,
-                statics=statics,
-                tasks=group_tasks,
-                layouts=layouts,
-            )
-
-            cls._by_name[force_group.name] = force_group
+            for layout in names("layouts"):
+                if custom_layouts and layout in custom_layouts:
+                    layouts.append(custom_layouts[layout])
+                else:
+                    try:
+                        layouts.append(LAYOUTS.by_name(layout))
+                    except KeyError:
+                        unknown("layout", layout)
+            if not (tasks and units and layouts):
+                raise ValueError(
+                    "A force group needs at least one task, unit and layout"
+                )
+            return cls(name, units, statics, tasks, layouts)
+        except (RuntimeError, ValueError, yaml.YAMLError) as error:
+            raise ValueError(f"Invalid force group {file}: {error}") from error

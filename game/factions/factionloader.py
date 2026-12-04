@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Type
+from typing import Dict, Iterator, List, Optional, TYPE_CHECKING, Type
 
 import yaml
 
 from game import persistency
 from game.factions.faction import Faction
+
+if TYPE_CHECKING:
+    from game.armedforces.forcegroup import ForceGroup
 
 FACTION_DIRECTORY = Path("./resources/factions/")
 
@@ -36,13 +39,15 @@ class FactionLoader:
         )
 
     @staticmethod
-    def load_file(path: Path) -> Faction:
+    def load_file(
+        path: Path, custom_groups: dict[str, ForceGroup] | None = None
+    ) -> Faction:
         with path.open(encoding="utf-8-sig") as stream:
             if path.suffix.lower() in {".yaml", ".yml"}:
                 data = yaml.safe_load(stream)
             else:
                 data = json.load(stream)
-        return Faction.from_dict(data)
+        return Faction.from_dict(data, custom_groups)
 
     @classmethod
     def load_factions(cls: Type[FactionLoader]) -> Dict[str, Faction]:

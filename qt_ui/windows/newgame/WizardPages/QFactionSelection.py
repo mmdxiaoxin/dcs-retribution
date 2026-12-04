@@ -301,12 +301,11 @@ class QFactionUnits(QScrollArea):
         return hbox
 
     def _create_preset_group_combobox(self, cb: QComboBox, callback: Callable):
-        ForceGroup._load_all()
         preset_group_names = {pg.name for pg in self.faction.preset_groups}
-        for preset_group in ForceGroup._by_name:
+        for preset_group in ForceGroup.preset_names():
             if preset_group in preset_group_names:
                 continue
-            cb.addItem(preset_group, ForceGroup._by_name[preset_group])
+            cb.addItem(preset_group, ForceGroup.from_preset_group(preset_group))
         hbox = self._format(cb, callback)
         return hbox
 
