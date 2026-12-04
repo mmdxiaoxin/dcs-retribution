@@ -80,6 +80,10 @@ def parse_args() -> argparse.Namespace:
     apply.add_argument(
         "--results", required=True, type=Path, help="DCS state JSON file."
     )
+    apply.add_argument("--force-end", action="store_true", help="Settle an unfinished result.")
+    preview = commands.add_parser("preview-results", help="Show losses before settlement.")
+    preview.add_argument("--work-dir", required=True, type=Path)
+    preview.add_argument("--results", required=True, type=Path)
     skip = commands.add_parser("skip-turn", help="Advance the campaign without a mission.")
     skip.add_argument("--work-dir", required=True, type=Path)
     skip.add_argument("--expect-turn", type=int)
@@ -455,7 +459,9 @@ def main() -> int:
                 elif args.command == "export-mission":
                     result = campaign.export_mission()
                 elif args.command == "apply-results":
-                    result = campaign.apply_results(args.results)
+                    result = campaign.apply_results(args.results, force_end=args.force_end)
+                elif args.command == "preview-results":
+                    result = campaign.preview_results(args.results)
                 elif args.command == "skip-turn":
                     result = campaign.skip_turn(
                         invalidate_export=args.invalidate_export,

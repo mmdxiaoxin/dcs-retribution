@@ -5,6 +5,7 @@ import pickle
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -16,6 +17,7 @@ from game.ato.launchchecks import flights_missing_pilots
 from game.debriefing import Debriefing
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
+from game.theater.player import Player
 
 from .creation import inject_custom_payloads
 
@@ -76,6 +78,20 @@ def read_export(directory: Path) -> dict:
         **metadata,
         "mission": str(directory / metadata["mission"]),
         "unit_map": str(directory / "mission-state.pkl"),
+    }
+
+
+def read_results(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("mission_id"), str):
+        raise ValueError("Results must include the mission_id written by the exported mission.")
+    return data
+
+
+def loss_summary(debriefing: Debriefing) -> dict:
+    return {
+        player.name.lower(): asdict(debriefing.loss_counts(player))
+        for player in (Player.BLUE, Player.RED)
     }
 
 
@@ -260,6 +276,7 @@ class HeadlessCampaign:
         *,
         mission_id: str | None,
         skipped: bool = False,
+        result_summary: dict | None = None,
     ) -> dict:
         finished_turn = game.turn
         game.finish_turn(events, skipped=skipped)
@@ -276,56 +293,75 @@ class HeadlessCampaign:
             "turn": game.turn,
             "skipped": skipped,
         }
+        if result_summary is not None:
+            receipt.update(result_summary)
         (artifacts / "settlement.json").write_text(json.dumps(receipt), encoding="utf-8")
         self.turns.mkdir(exist_ok=True)
         # Publish the save and receipt together so failed updates can be retried.
         artifacts.rename(next_turn)
         return {**receipt, "save": str(save)}
 
-    def apply_results(self, results: Path) -> dict:
-        data = json.loads(results.read_text(encoding="utf-8-sig"))
-        if not isinstance(data, dict) or not isinstance(data.get("mission_id"), str):
-            raise ValueError(
-                "Results must include the mission_id written by the exported mission."
-            )
+    def load_debriefing(self, data: dict, profile: Path) -> Debriefing:
         mission_id = data["mission_id"]
-        if data.get("mission_ended") is not True:
+        turns = self.settled_turns()
+        for turn in turns:
+            receipt = json.loads((turn / "settlement.json").read_text(encoding="utf-8"))
+            if receipt["mission_id"] == mission_id:
+                if receipt.get("skipped"):
+                    raise ValueError(f"Mission {mission_id} was retired when its turn was skipped.")
+                raise ValueError(f"Results for mission {mission_id} were already applied.")
+
+        revision = self.current_revision(self.current_turn(turns))
+        export = self.export_directory(revision)
+        if not export.is_dir():
+            raise ValueError("Run export-mission for the current turn before reading results.")
+        metadata = read_export(export)
+        if mission_id != metadata["mission_id"]:
+            raise ValueError("Results do not match the exported mission for the current turn.")
+
+        prepare_profile(profile)
+        # The workspace's own export preserves shared campaign and unit objects.
+        with (export / "mission-state.pkl").open("rb") as snapshot:
+            unpickler = persistency.MigrationUnpickler(snapshot)
+            game, unit_map, simulation_results = unpickler.load()
+        if game.turn != metadata["turn"]:
+            raise RuntimeError("The mission snapshot is for a different turn")
+        debriefing = Debriefing(data, game, unit_map)
+        debriefing.merge_simulation_results(simulation_results)
+        return debriefing
+
+    def preview_results(self, results: Path) -> dict:
+        data = read_results(results)
+        with self.lock, TemporaryDirectory(prefix="retribution-preview-") as profile:
+            debriefing = self.load_debriefing(data, Path(profile))
+            return {
+                "turn": debriefing.game.turn,
+                "mission_id": data["mission_id"],
+                "mission_ended": debriefing.state_data.mission_ended is True,
+                "losses": loss_summary(debriefing),
+            }
+
+    def apply_results(self, results: Path, *, force_end: bool = False) -> dict:
+        data = read_results(results)
+        forced = data.get("mission_ended") is not True
+        if forced and not force_end:
             raise ValueError("Results must report mission_ended: true.")
+        data["mission_ended"] = True
 
-        with self.lock:
-            turns = self.settled_turns()
-            for turn in turns:
-                receipt = json.loads(
-                    (turn / "settlement.json").read_text(encoding="utf-8")
-                )
-                if receipt["mission_id"] == mission_id:
-                    if receipt.get("skipped"):
-                        raise ValueError(
-                            f"Mission {mission_id} was retired when its turn was skipped."
-                        )
-                    raise ValueError(f"Results for mission {mission_id} were already applied.")
-
-            revision = self.current_revision(self.current_turn(turns))
-            export = self.export_directory(revision)
-            if not export.is_dir():
-                raise ValueError(
-                    "Run export-mission for the current turn before applying results."
-                )
-            metadata = read_export(export)
-            if mission_id != metadata["mission_id"]:
-                raise ValueError("Results do not match the exported mission for the current turn.")
-
-            with TemporaryDirectory(prefix=".settle-", dir=self.directory) as staging:
-                staging_dir = Path(staging)
-                prepare_profile(staging_dir / "profile")
-                # Load only the snapshot created by this workspace's own export.
-                with (export / "mission-state.pkl").open("rb") as snapshot:
-                    unpickler = persistency.MigrationUnpickler(snapshot)
-                    game, unit_map, simulation_results = unpickler.load()
-                if game.turn != metadata["turn"]:
-                    raise RuntimeError("The mission snapshot is for a different turn")
-                debriefing = Debriefing(data, game, unit_map)
-                debriefing.merge_simulation_results(simulation_results)
-                events = GameUpdateEvents()
-                MissionResultsProcessor(game).commit(debriefing, events)
-                return self.advance_turn(game, events, staging_dir, mission_id=mission_id)
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".settle-", dir=self.directory) as staging,
+        ):
+            staging_dir = Path(staging)
+            debriefing = self.load_debriefing(data, staging_dir / "profile")
+            game = debriefing.game
+            summary = {"forced_end": forced, "losses": loss_summary(debriefing)}
+            events = GameUpdateEvents()
+            MissionResultsProcessor(game).commit(debriefing, events)
+            return self.advance_turn(
+                game,
+                events,
+                staging_dir,
+                mission_id=data["mission_id"],
+                result_summary=summary,
+            )
