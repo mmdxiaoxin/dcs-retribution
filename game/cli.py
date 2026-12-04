@@ -299,6 +299,7 @@ def parse_args() -> argparse.Namespace:
                 relocation.add_argument("--invalidate-export", action="store_true")
                 if action == "relocate":
                     relocation.add_argument("--destination", required=True)
+                    relocation.add_argument("--instant", action="store_true")
             roster = group_actions.add_parser("pilots")
             roster.add_argument("--work-dir", required=True, type=Path)
             roster.add_argument("--squadron", required=True)
@@ -1118,7 +1119,10 @@ def main() -> int:
                     )
                     result = campaign.edit(
                         lambda game: headless_management.relocate_squadron(
-                            game, args.squadron, destination
+                            game,
+                            args.squadron,
+                            destination,
+                            instant=args.action == "relocate" and args.instant,
                         ),
                         invalidate_export=args.invalidate_export,
                     )

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from game import Game
     from game.coalition import Coalition
     from game.dcs.aircrafttype import AircraftType
+    from game.sim import GameUpdateEvents
     from game.theater import ControlPoint, MissionTarget
     from .operatingbases import OperatingBases
     from .squadrondef import SquadronDef
@@ -464,6 +465,45 @@ class Squadron:
         if self.location == self.destination:
             self.destination = None
 
+    def relocate_immediately(
+        self, destination: ControlPoint, events: GameUpdateEvents
+    ) -> None:
+        from game.ato.flightplans.custom import CustomFlightPlan
+        from game.ato.flightwaypointtype import FlightWaypointType
+
+        if not self.settings.enable_transfer_cheat:
+            raise ValueError("Enable the instant squadron transfer cheat first.")
+        if not destination.is_friendly(self.player) or not destination.can_operate(
+            self.aircraft
+        ):
+            raise ValueError(f"{self.name} cannot operate at {destination.name}.")
+        if destination == self.location:
+            raise ValueError(f"{self.name} is already based at {destination.name}.")
+        room = destination.unclaimed_parking(ParkingType().from_squadron(self))
+        if self.destination == destination:
+            room += self.expected_size_next_turn
+        if room < max(1, self.expected_size_next_turn):
+            raise ValueError(
+                f"Not enough parking for {self.name} at {destination.name}."
+            )
+
+        self.cancel_ferry_flights(self.destination, events)
+        self.relocate_to(destination)
+        self.destination = None
+        for package in self.coalition.ato.packages:
+            for flight in package.flights:
+                if flight.squadron != self:
+                    continue
+                plan = flight.flight_plan
+                if isinstance(plan, CustomFlightPlan):
+                    for waypoint in plan.layout.custom_waypoints:
+                        if waypoint.waypoint_type is FlightWaypointType.LANDING_POINT:
+                            waypoint.control_point = destination
+                            waypoint.position = destination.position
+                            break
+                flight.recreate_flight_plan()
+                events.update_flight(flight)
+
     def cancel_overflow_orders(self) -> None:
         from game.theater import ParkingType
 
@@ -529,8 +569,9 @@ class Squadron:
             raise RuntimeError(f"Not enough parking for {self} at {destination}.")
         if not destination.can_operate(self.aircraft):
             raise RuntimeError(f"{self} cannot operate at {destination}.")
+        self.cancel_ferry_flights(self.destination)
         self.destination = destination
-        self.replan_ferry_flights(now)
+        self.plan_ferry_flights(now)
 
     def cancel_relocation(self) -> None:
         from game.theater import ParkingType
@@ -545,19 +586,26 @@ class Squadron:
         parking_type = ParkingType().from_squadron(self)
         if self.expected_size_next_turn > self.location.unclaimed_parking(parking_type):
             raise RuntimeError(f"Not enough parking for {self} at {self.location}.")
+        self.cancel_ferry_flights(self.destination)
         self.destination = None
-        self.cancel_ferry_flights()
 
-    def replan_ferry_flights(self, now: datetime) -> None:
-        self.cancel_ferry_flights()
-        self.plan_ferry_flights(now)
-
-    def cancel_ferry_flights(self) -> None:
-        for package in self.coalition.ato.packages:
-            # Copy the list so our iterator remains consistent throughout the removal.
+    def cancel_ferry_flights(
+        self, destination: ControlPoint | None, events: GameUpdateEvents | None = None
+    ) -> None:
+        if destination is None:
+            return
+        for package in list(self.coalition.ato.packages):
+            if package.target != destination:
+                continue
             for flight in list(package.flights):
-                if flight.squadron == self and flight.flight_type is FlightType.FERRY:
+                if (
+                    flight.squadron == self
+                    and flight.flight_type is FlightType.FERRY
+                    and not flight.flight_plan.is_custom
+                ):
                     package.remove_flight(flight)
+                    if events is not None:
+                        events.delete_flight(flight)
             if not package.flights:
                 self.coalition.ato.remove_package(package)
 

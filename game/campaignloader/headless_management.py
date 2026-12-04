@@ -364,17 +364,23 @@ def cancel_transfer(game: Game, index: int) -> dict:
     return {"canceled": details}
 
 
-def relocate_squadron(game: Game, squadron_id: str, destination_id: str | None) -> dict:
+def relocate_squadron(
+    game: Game, squadron_id: str, destination_id: str | None, *, instant: bool = False
+) -> dict:
     squadron = blue_squadron(game, squadron_id)
     if destination_id is None:
         squadron.cancel_relocation()
     else:
         destination = blue_base(game, destination_id)
-        if squadron.location == destination:
+        if instant:
+            squadron.relocate_immediately(destination, GameUpdateEvents())
+        elif squadron.location == destination:
             raise ValueError(f"{squadron.name} is already based at {destination.name}.")
-        squadron.plan_relocation(destination, game.conditions.start_time)
+        else:
+            squadron.plan_relocation(destination, game.conditions.start_time)
     return {
         "squadron_id": squadron_id,
+        "base_id": str(squadron.location.id),
         "destination_id": (
             str(squadron.destination.id) if squadron.destination else None
         ),

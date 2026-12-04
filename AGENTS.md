@@ -70,6 +70,7 @@ Use `procure list --work-dir DIR --base BASE_ID` to get the available blue order
 Use `transfers create --work-dir DIR --origin BASE_ID --destination BASE_ID --units-file units.json` to move ground units. The file maps unit IDs from `procure list` to positive quantities. Add `--airlift` to request air transport. Use `transfers list --work-dir DIR` to see pending transfers and `transfers cancel --work-dir DIR --index N` to cancel the listed order. Refresh the list before using an index after any edit.
 
 Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE_ID` to plan a relocation or `squadrons cancel-relocation --work-dir DIR --squadron SQUADRON_ID` to cancel it.
+Enable `enable_transfer_cheat` with `settings apply` and pass `squadrons relocate --instant` with the same arguments to make the move immediately. This updates affected flight plans and preserves custom waypoints, including retargeting their landing point.
 
 Use `bases list --side blue --work-dir DIR` to inspect runway status and remaining repair turns. Use `bases repair-runway --work-dir DIR --base BASE_ID` to order a repair for a damaged blue runway.
 

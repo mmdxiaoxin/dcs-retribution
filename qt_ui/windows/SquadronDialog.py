@@ -20,9 +20,7 @@ from PySide6.QtWidgets import (
 )
 from dcs.unittype import FlyingType
 
-from game.ato.flightplans.custom import CustomFlightPlan
 from game.ato.flighttype import FlightType
-from game.ato.flightwaypointtype import FlightWaypointType
 from game.dcs.aircrafttype import AircraftType
 from game.purchaseadapter import AircraftPurchaseAdapter, TransactionError
 from game.server import EventStream
@@ -457,17 +455,8 @@ class SquadronDialog(QDialog):
             GameUpdateSignal.get_instance().updateBudget(self.ato_model.game)
 
     def _instant_relocate(self, destination: ControlPoint) -> None:
-        self.squadron.relocate_to(destination)
-        for _, f in self.squadron.flight_db.objects.items():
-            if f.squadron == self.squadron:
-                if isinstance(f.flight_plan, CustomFlightPlan):
-                    for wpt in f.flight_plan.waypoints:
-                        if wpt.waypoint_type == FlightWaypointType.LANDING_POINT:
-                            wpt.control_point = destination
-                            wpt.position = wpt.control_point.position
-                            break
-                f.recreate_flight_plan()
-                EventStream.put_nowait(GameUpdateEvents().update_flight(f))
+        with EventStream.event_context() as events:
+            self.squadron.relocate_immediately(destination, events)
 
     def on_destination_changed(self, index: int) -> None:
         with report_errors("Could not change squadron destination", self):
