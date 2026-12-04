@@ -9,6 +9,7 @@ from game.factions import FACTIONS
 from game.settings import Settings
 from game.theater.start_generator import GameGenerator, GeneratorSettings, ModSettings
 
+from .airwing_preset import import_air_wing_preset
 from .campaign import Campaign, DEFAULT_BUDGET
 
 
@@ -47,6 +48,8 @@ def create_campaign_game(
     no_player_navy: bool = False,
     no_enemy_navy: bool = False,
     mods: ModSettings | None = None,
+    blue_air_wing: Path | None = None,
+    red_air_wing: Path | None = None,
 ) -> Game:
     blue_faction = FACTIONS[blue]
     red_faction = FACTIONS[red]
@@ -76,5 +79,9 @@ def create_campaign_game(
         campaign_name=campaign.name,
     )
     game = generator.generate()
+    if blue_air_wing is not None:
+        import_air_wing_preset(blue_air_wing, game.blue)
+    if red_air_wing is not None:
+        import_air_wing_preset(red_air_wing, game.red)
     game.begin_turn_0(squadrons_start_full=squadrons_start_full)
     return game

@@ -26,10 +26,14 @@ class SquadronConfig:
     nickname: Optional[str]
     female_pilot_percentage: Optional[int]
     aircraft_type: Optional[str]
+    auto_assign_primary: bool = True
 
     @property
     def auto_assignable(self) -> set[FlightType]:
-        return set(self.secondary) | {self.primary}
+        tasks = set(self.secondary)
+        if self.auto_assign_primary:
+            tasks.add(self.primary)
+        return tasks
 
     @classmethod
     def from_data(cls, data: dict[str, Any]) -> SquadronConfig:
@@ -52,6 +56,7 @@ class SquadronConfig:
             data.get("nickname", None),
             data.get("female_pilot_percentage", None),
             data.get("aircraft_type", None),
+            data.get("auto_assign_primary", True),
         )
 
     @staticmethod
@@ -68,6 +73,7 @@ class SquadronConfig:
 @dataclass(frozen=True)
 class CampaignAirWingConfig:
     by_location: dict[ControlPoint, list[SquadronConfig]]
+    exact_aircraft_types: bool = False
 
     @classmethod
     def from_campaign_data(

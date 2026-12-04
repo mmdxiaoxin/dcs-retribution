@@ -1,5 +1,6 @@
 from collections import defaultdict
-from typing import Iterable, Iterator, Optional, Any
+from pathlib import Path
+from typing import Iterable, Iterator, Optional
 
 import yaml
 from PySide6.QtCore import (
@@ -32,14 +33,14 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QFileDialog,
 )
-from dcs.mapping import Point
 
 from game import Game
 from game.ato.flighttype import FlightType
-from game.campaignloader.campaignairwingconfig import (
-    DEFAULT_SQUADRON_SIZE,
-    CampaignAirWingConfig,
+from game.campaignloader.airwing_preset import (
+    import_air_wing_preset,
+    write_air_wing_preset,
 )
+from game.campaignloader.campaignairwingconfig import DEFAULT_SQUADRON_SIZE
 from game.coalition import Coalition
 from game.dcs.aircrafttype import AircraftType
 from game.persistency import airwing_dir
@@ -759,6 +760,11 @@ class AirWingConfigurationTab(QWidget):
         self.squadrons_panel.apply()
 
     def revert(self) -> None:
+        self.type_list.air_wing = self.coalition.air_wing
+        self.parking_tracker = AirWingConfigParkingTracker(
+            self.coalition.air_wing.iter_squadrons()
+        )
+        self.squadrons_panel.parking_tracker = self.parking_tracker
         self.type_list.revert()
         self.squadrons_panel.revert()
         self.update()
@@ -838,44 +844,14 @@ class AirWingConfigurationDialog(QDialog):
         if fd.exec_():
             for tab in self.tabs:
                 tab.apply()
-            airwing = self._build_air_wing()
-            filename = fd.selectedFiles()[0]
-            with open(filename, "w") as f:
-                f.write(yaml.dump(airwing))
-
-    def _build_air_wing(self) -> dict:
-        w = self.tab_widget.currentWidget()
-        assert isinstance(w, AirWingConfigurationTab)
-        squadrons = {}
-        for ac, sqs in w.coalition.air_wing.squadrons.items():
-            for s in sqs:
-                cp = s.location.at
-                if isinstance(cp, Point):
-                    key = s.location.full_name
-                else:
-                    key = cp.id
-                name = (
-                    s.name
-                    if s.name
-                    in [x.name for x in w.coalition.air_wing.squadron_defs[ac]]
-                    else s.aircraft.variant_id
+            tab = self.tab_widget.currentWidget()
+            assert isinstance(tab, AirWingConfigurationTab)
+            try:
+                write_air_wing_preset(
+                    Path(fd.selectedFiles()[0]), tab.coalition, overwrite=True
                 )
-                entry = {
-                    "primary": s.primary_task.value,
-                    "secondary": [
-                        sec.value
-                        for sec in s.auto_assignable_mission_types
-                        if sec.value != s.primary_task.value
-                    ],
-                    "aircraft": [name],
-                    "aircraft_type": s.aircraft.display_name,
-                    "size": s.max_size,
-                }
-                if squadrons.get(key):
-                    squadrons[key].append(entry)
-                else:
-                    squadrons[key] = [entry]
-        return squadrons
+            except OSError as exc:
+                QMessageBox.critical(self, "Cannot save air-wing preset", str(exc))
 
     def load_config(self) -> None:
         result = QMessageBox.information(
@@ -894,24 +870,14 @@ class AirWingConfigurationDialog(QDialog):
             caption="Load Air Wing", directory=str(awd), filter="*.yaml;*.yml"
         )
         if fd.exec_():
-            filename = fd.selectedFiles()[0]
-            with open(filename, "r") as f:
-                airwing = yaml.safe_load(f)
-                self._construct_air_wing_tab(airwing)
-
-    def _construct_air_wing_tab(self, airwing: dict[str, Any]) -> None:
-        w = self.tab_widget.currentWidget()
-        assert isinstance(w, AirWingConfigurationTab)
-        c = w.coalition
-        for s in c.air_wing.squadrons.values():
-            for squadron in s:
-                c.air_wing.unclaim_squadron_def(squadron)
-        c.air_wing.squadrons = defaultdict(list)
-        config = CampaignAirWingConfig.from_campaign_data(airwing, c.game.theater)
-        c.configure_default_air_wing(config)
-        w.revert()
-        if c.game.turn != 0:
-            c.initialize_turn(False)
+            tab = self.tab_widget.currentWidget()
+            assert isinstance(tab, AirWingConfigurationTab)
+            try:
+                import_air_wing_preset(Path(fd.selectedFiles()[0]), tab.coalition)
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                QMessageBox.critical(self, "Cannot load air-wing preset", str(exc))
+                return
+            tab.revert()
 
     def revert(self) -> None:
         for tab in self.tabs:

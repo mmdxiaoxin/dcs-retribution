@@ -29,6 +29,10 @@ from game.campaignloader import (
     headless_queries,
     headless_waypoints,
 )
+from game.campaignloader.airwing_preset import (
+    import_air_wing_preset,
+    write_air_wing_preset,
+)
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless_generation import campaign_options
@@ -45,6 +49,7 @@ from game.ground_forces.combat_stance import CombatStance
 from game.settings.preset import write_preset
 from game.theater import OffMapSpawn
 from game.theater.controlpoint import ParkingType
+from game.theater.player import Player
 from pydcs_extensions import load_mods
 
 
@@ -64,6 +69,10 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="Use a GUI settings ZIP as the default profile.",
     )
+    generate.add_argument(
+        "--blue-air-wing", type=Path, help="Blue air-wing preset YAML."
+    )
+    generate.add_argument("--red-air-wing", type=Path, help="Red air-wing preset YAML.")
     generate.add_argument(
         "--blue", help="Override the campaign's recommended blue faction."
     )
@@ -206,6 +215,15 @@ def parse_args() -> argparse.Namespace:
                     timing = package.add_mutually_exclusive_group()
                     timing.add_argument("--tot", type=datetime.fromisoformat)
                     timing.add_argument("--asap", action="store_true")
+    air_wing = commands.add_parser("air-wing", help="Exchange air-wing presets.")
+    air_wing_actions = air_wing.add_subparsers(dest="action", required=True)
+    for action in ("export-preset", "import-preset"):
+        preset = air_wing_actions.add_parser(action)
+        preset.add_argument("--work-dir", required=True, type=Path)
+        preset.add_argument("--file", required=True, type=Path)
+        preset.add_argument("--side", choices=("blue", "red"), required=True)
+        if action == "import-preset":
+            preset.add_argument("--invalidate-export", action="store_true")
     flights = commands.add_parser("flights", help="Edit individual blue flights.")
     flight_actions = flights.add_subparsers(dest="action", required=True)
     for action in ("add", "update", "remove"):
@@ -569,6 +587,8 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
             red,
             settings,
             datetime.combine(start_date, time.min),
+            blue_air_wing=args.blue_air_wing,
+            red_air_wing=args.red_air_wing,
             **options,
         )
         assign_blue_player_slots(game, args.blue_player_slots)
@@ -656,6 +676,24 @@ def doctor(args: argparse.Namespace) -> dict:
     return report
 
 
+def air_wing_preset(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict:
+    side = Player[args.side.upper()]
+    path = args.file.resolve()
+    result = {"preset": str(path), "side": args.side}
+    if args.action == "export-preset":
+        with campaign.inspect() as (game, _save, _export):
+            coalition = game.coalition_for(side)
+            write_air_wing_preset(path, coalition)
+            return {**result, "turn": game.turn, "squadrons": coalition.air_wing.size}
+
+    def replace(game: Game) -> dict:
+        coalition = game.coalition_for(side)
+        import_air_wing_preset(path, coalition)
+        return {**result, "squadrons": coalition.air_wing.size}
+
+    return campaign.edit(replace, invalidate_export=args.invalidate_export)
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -674,6 +712,8 @@ def main() -> int:
                 campaign = HeadlessCampaign(args.work_dir)
                 if args.command == "export-save":
                     result = campaign.export_save(args.save)
+                elif args.command == "air-wing":
+                    result = air_wing_preset(campaign, args)
                 elif args.command == "export-mission":
                     result = campaign.export_mission(
                         simulate_seconds=args.simulate_seconds,

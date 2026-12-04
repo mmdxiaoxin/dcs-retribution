@@ -64,6 +64,11 @@ def apply_options(settings: Settings, values: dict) -> bool:
         if name == "plugins":
             apply_plugins(settings, value)
             continue
+        if name == "enable_air_wing_adjustments":
+            if type(value) is not bool:
+                raise ValueError("enable_air_wing_adjustments must be a boolean.")
+            settings.enable_air_wing_adjustments = value
+            continue
         if name not in descriptions:
             raise ValueError(f"Unknown campaign setting: {name}.")
         edits[name] = setting_value(name, descriptions[name], value)

@@ -58,6 +58,8 @@ class DefaultSquadronAssigner:
     def find_squadron_for(
         self, config: SquadronConfig, control_point: ControlPoint
     ) -> Optional[SquadronDef]:
+        if self.config.exact_aircraft_types and config.aircraft_type is not None:
+            return self.find_squadron_for_exact_aircraft(config, control_point)
         for preferred_aircraft in config.aircraft:
             squadron_def = self.find_preferred_squadron(
                 preferred_aircraft, config.aircraft_type, config.primary, control_point
@@ -76,6 +78,25 @@ class DefaultSquadronAssigner:
         return self.air_wing.squadron_def_generator.generate_for_task(
             config.primary, control_point
         )
+
+    def find_squadron_for_exact_aircraft(
+        self, config: SquadronConfig, control_point: ControlPoint
+    ) -> SquadronDef:
+        assert config.aircraft_type is not None
+        try:
+            aircraft = AircraftType.named(config.aircraft_type)
+        except KeyError as exc:
+            raise ValueError(f"Unknown aircraft type: {config.aircraft_type}.") from exc
+        if aircraft not in self.coalition.faction.all_aircrafts:
+            raise ValueError(f"{self.coalition.faction.name} cannot field {aircraft}.")
+        if not control_point.can_operate(aircraft):
+            raise ValueError(f"{aircraft} cannot operate from {control_point.name}.")
+        definitions = self.air_wing.squadron_defs[aircraft]
+        for name in config.aircraft:
+            for definition in definitions:
+                if definition.name == name and not definition.claimed:
+                    return definition
+        return self.air_wing.squadron_def_generator.generate_for_aircraft(aircraft)
 
     def find_preferred_squadron(
         self,
