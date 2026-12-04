@@ -366,6 +366,8 @@ def parse_args() -> argparse.Namespace:
         "waypoints", help="Inspect and edit blue flight routes."
     )
     waypoint_actions = waypoints.add_subparsers(dest="action", required=True)
+    waypoint_presets = waypoint_actions.add_parser("presets")
+    waypoint_presets.add_argument("--work-dir", required=True, type=Path)
     for action in (
         "list",
         "move",
@@ -374,6 +376,7 @@ def parse_args() -> argparse.Namespace:
         "insert-nav",
         "delete",
         "append-rtb",
+        "append-preset",
     ):
         waypoint = waypoint_actions.add_parser(action)
         waypoint.add_argument("--work-dir", required=True, type=Path)
@@ -391,6 +394,9 @@ def parse_args() -> argparse.Namespace:
             waypoint.add_argument("--feet", type=int, required=True)
         if action == "delete":
             waypoint.add_argument("--custom", action="store_true")
+        if action == "append-preset":
+            waypoint.add_argument("--preset", required=True)
+            waypoint.add_argument("--include-location", action="store_true")
     comms = commands.add_parser(
         "comms", help="Inspect and edit mission radio assignments."
     )
@@ -1116,7 +1122,10 @@ def main() -> int:
                         lambda game: edit_mission_plan(game, args),
                         invalidate_export=args.invalidate_export,
                     )
-                elif args.command == "waypoints" and args.action != "list":
+                elif args.command == "waypoints" and args.action not in (
+                    "list",
+                    "presets",
+                ):
                     result = campaign.edit(
                         lambda game: headless_waypoints.edit_waypoints(game, args),
                         invalidate_export=args.invalidate_export,
@@ -1236,9 +1245,12 @@ def main() -> int:
                             else:
                                 result = headless_map.destination_range(game, args)
                         elif args.command == "waypoints":
-                            result = headless_waypoints.waypoint_list(
-                                headless_flights.blue_flight(game, args.flight)
-                            )
+                            if args.action == "presets":
+                                result = headless_waypoints.preset_catalog(game)
+                            else:
+                                result = headless_waypoints.waypoint_list(
+                                    headless_flights.blue_flight(game, args.flight)
+                                )
                         elif args.command == "comms":
                             result = headless_comms.comms_info(
                                 headless_comms.comms_target(game, args)

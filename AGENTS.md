@@ -95,6 +95,8 @@ Use `flights squadron-options --work-dir DIR --flight FLIGHT_ID` to find alterna
 
 Use `waypoints list --work-dir DIR --flight FLIGHT_ID` for zero-based waypoint indexes and DCS map coordinates. Use `waypoints move` with `--index N --x X --y Y`, `rename` with `--index N --name NAME`, or `altitude` with `--feet FT` and an optional `--index N`. `insert-nav --index N` inserts after that waypoint, `delete --index N` removes it, and `append-rtb` appends a landing point and converts the route to a custom plan. Pass `--custom` to delete a waypoint when doing so requires a custom plan. Use `--invalidate-export` when editing an already exported turn.
 
+Use `waypoints presets --work-dir DIR` to list the GUI's predefined front-line, unit and airbase waypoints. Use `waypoints append-preset --work-dir DIR --flight FLIGHT_ID --preset ID` to append one. Add `--include-location` to append the other units at the selected ground object.
+
 Use `comms show --work-dir DIR --flight FLIGHT_ID` or `--package INDEX` to inspect the radio ranges and assignments. Use `comms set` with `--frequency "251 MHz"` and optionally `--modulation AM|FM` to set the radio. For a flight, use `--callsign NAME --callsign-number N` or, on a compatible refueling flight, `--tacan 41Y --tacan-name ABC`. Use `auto` as the frequency, callsign, or TACAN value to clear its manual override. Check the returned `warnings` for duplicate assignments or guard frequencies.
 
 Use `comms show/set --work-dir DIR --base BASE_ID` for friendly bases with configurable radios. For naval bases, use `--frequency` for ATC, `--link4 "336 MHz"` for Link 4, `--tacan 41X --tacan-name ABC` for TACAN, and `--icls 17 --icls-name ABC` for ICLS. Use `auto` as a channel or frequency value to restore automatic assignment.

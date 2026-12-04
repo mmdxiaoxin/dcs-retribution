@@ -11,6 +11,7 @@ from game.ato.flightplans.standard import StandardLayout
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.routeops import is_bulk_altitude_editable, move_waypoint
+from game.ato.waypoint_presets import select_preset_waypoints, waypoint_presets
 from game.utils import feet
 
 from .headless_flights import blue_flight
@@ -32,6 +33,24 @@ def waypoint_list(flight: Flight) -> dict:
                 "cruise_altitude_editable": is_bulk_altitude_editable(waypoint),
             }
             for index, waypoint in enumerate(flight.flight_plan.waypoints)
+        ],
+    }
+
+
+def preset_catalog(game: Game) -> dict:
+    return {
+        "turn": game.turn,
+        "presets": [
+            {
+                "id": preset.id,
+                "category": preset.category,
+                "name": preset.waypoint.display_name,
+                "location_id": preset.location_id,
+                "side": preset.side.name.lower() if preset.side is not None else None,
+                "x": preset.waypoint.x,
+                "y": preset.waypoint.y,
+            }
+            for preset in waypoint_presets(game)
         ],
     }
 
@@ -79,6 +98,13 @@ def edit_waypoints(game: Game, args: Namespace) -> dict:
     affected = [flight]
     if args.action == "insert-nav":
         insert_nav(flight, args.index)
+    elif args.action == "append-preset":
+        waypoints = select_preset_waypoints(
+            waypoint_presets(game), args.preset, args.include_location
+        )
+        if not waypoints:
+            raise ValueError("Unknown waypoint preset. Use 'waypoints presets'.")
+        flight.flight_plan.layout.custom_waypoints.extend(waypoints)
     elif args.action == "append-rtb":
         if not flight.flight_plan.is_custom:
             flight.degrade_to_custom_flight_plan()
