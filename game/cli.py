@@ -17,7 +17,8 @@ from game import Game, persistency
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
-from game.campaignloader import headless_management, headless_queries
+from game.ato.starttype import StartType
+from game.campaignloader import headless_flights, headless_management, headless_queries
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless import (
@@ -103,6 +104,38 @@ def parse_args() -> argparse.Namespace:
                 relocation.add_argument("--invalidate-export", action="store_true")
                 if action == "relocate":
                     relocation.add_argument("--destination", required=True)
+        if name == "packages":
+            for action in ("create", "update", "cancel"):
+                package = group_actions.add_parser(action)
+                package.add_argument("--work-dir", required=True, type=Path)
+                package.add_argument("--invalidate-export", action="store_true")
+                if action == "create":
+                    package.add_argument("--target", required=True)
+                else:
+                    package.add_argument("--index", required=True, type=int)
+                if action != "cancel":
+                    package.add_argument("--name")
+                    timing = package.add_mutually_exclusive_group()
+                    timing.add_argument("--tot", type=datetime.fromisoformat)
+                    timing.add_argument("--asap", action="store_true")
+    flights = commands.add_parser("flights", help="Edit individual blue flights.")
+    flight_actions = flights.add_subparsers(dest="action", required=True)
+    for action in ("add", "update", "remove"):
+        flight = flight_actions.add_parser(action)
+        flight.add_argument("--work-dir", required=True, type=Path)
+        flight.add_argument("--invalidate-export", action="store_true")
+        if action == "add":
+            flight.add_argument("--package", required=True, type=int)
+            flight.add_argument("--squadron", required=True)
+            flight.add_argument("--task", required=True)
+            flight.add_argument("--divert")
+            flight.add_argument("--name")
+        else:
+            flight.add_argument("--flight", required=True)
+        if action != "remove":
+            flight.add_argument("--count", type=int, required=action == "add")
+            flight.add_argument("--player-slots", type=int)
+            flight.add_argument("--start-type", choices=[item.value for item in StartType])
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -145,6 +178,8 @@ def parse_args() -> argparse.Namespace:
     plan_actions = plan.add_subparsers(dest="action", required=True)
     validate = plan_actions.add_parser("validate")
     validate.add_argument("--work-dir", required=True, type=Path)
+    target_catalog = plan_actions.add_parser("targets")
+    target_catalog.add_argument("--work-dir", required=True, type=Path)
     reschedule = plan_actions.add_parser("reschedule")
     reschedule.add_argument("--work-dir", required=True, type=Path)
     reschedule.add_argument("--invalidate-export", action="store_true")
@@ -342,6 +377,38 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
+def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
+    if args.command == "packages":
+        if args.action == "create":
+            return headless_flights.create_package(game, args.target, args.name, args.tot)
+        if args.action == "cancel":
+            return headless_flights.cancel_package(game, args.index)
+        return headless_flights.configure_package(
+            game,
+            headless_flights.blue_package(game, args.index),
+            args.name,
+            args.tot,
+            args.asap,
+        )
+    if args.action == "remove":
+        return headless_flights.remove_flight(game, args.flight)
+    if args.action == "update":
+        return headless_flights.update_flight(
+            game, args.flight, args.count, args.player_slots, args.start_type
+        )
+    return headless_flights.add_flight(
+        game,
+        args.package,
+        args.squadron,
+        args.task,
+        args.count,
+        args.player_slots,
+        args.start_type,
+        args.divert,
+        args.name,
+    )
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
@@ -415,6 +482,11 @@ def main() -> int:
                         headless_management.reschedule_plan,
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command in ("packages", "flights") and args.action != "list":
+                    result = campaign.edit(
+                        lambda game: edit_mission_plan(game, args),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -439,7 +511,10 @@ def main() -> int:
                                 "transfers": headless_management.transfers(game),
                             }
                         elif args.command == "plan":
-                            result = headless_queries.validate_plan(game)
+                            if args.action == "targets":
+                                result = headless_flights.target_catalog(game)
+                            else:
+                                result = headless_queries.validate_plan(game)
                         else:
                             result = {
                                 "turn": game.turn,

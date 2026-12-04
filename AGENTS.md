@@ -44,6 +44,10 @@ Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE
 
 Run `plan validate --work-dir DIR` before exporting. Inspect `can_export`, `blue_client_slots`, and `packages_starting_before_mission` in the output. Blue flights missing pilots prevent a new export. Use `plan reschedule --work-dir DIR` to move early blue packages to the earliest feasible time. If a mission has already been exported, the usual `--invalidate-export` option is required for rescheduling.
 
+Use `plan targets --work-dir DIR` to list mission objectives and their supported DCS task names. Use `packages create --work-dir DIR --target TARGET_ID` to create a package, then use `packages update` or `packages cancel` with its current `--index N`. An explicit `--tot` uses an ISO date and time in the same convention as the campaign start time. Omit it at creation to schedule the package as soon as possible.
+
+Add a flight with `flights add --work-dir DIR --package N --squadron SQUADRON_ID --task TASK --count N`. Available options include `--player-slots N`, `--start-type`, `--divert` and `--name`. Use `flights update --work-dir DIR --flight FLIGHT_ID` with one or more of `--count`, `--player-slots`, and `--start-type`, or `flights remove` with the flight ID. Refresh `packages list` when using package indexes after an edit.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
