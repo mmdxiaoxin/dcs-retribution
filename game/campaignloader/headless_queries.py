@@ -102,6 +102,9 @@ def packages(game: Game, side: str) -> list[dict]:
                     "aircraft_count": flight.count,
                     "player_slots": flight.client_count,
                     "missing_pilots": flight.missing_pilots,
+                    "pilots": [
+                        pilot.name if pilot else None for pilot in flight.roster.iter_pilots()
+                    ],
                 }
                 for flight in package.flights
             ],

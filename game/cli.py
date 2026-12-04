@@ -118,6 +118,17 @@ def parse_args() -> argparse.Namespace:
                 relocation.add_argument("--invalidate-export", action="store_true")
                 if action == "relocate":
                     relocation.add_argument("--destination", required=True)
+            roster = group_actions.add_parser("pilots")
+            roster.add_argument("--work-dir", required=True, type=Path)
+            roster.add_argument("--squadron", required=True)
+            pilot_update = group_actions.add_parser("pilot-update")
+            pilot_update.add_argument("--work-dir", required=True, type=Path)
+            pilot_update.add_argument("--squadron", required=True)
+            pilot_update.add_argument("--pilot", type=int, required=True)
+            pilot_update.add_argument("--name")
+            pilot_update.add_argument("--role", choices=("ai", "player"))
+            pilot_update.add_argument("--status", choices=("active", "leave"))
+            pilot_update.add_argument("--invalidate-export", action="store_true")
         if name == "packages":
             for action in ("create", "update", "cancel"):
                 package = group_actions.add_parser(action)
@@ -150,6 +161,14 @@ def parse_args() -> argparse.Namespace:
             flight.add_argument("--count", type=int, required=action == "add")
             flight.add_argument("--player-slots", type=int)
             flight.add_argument("--start-type", choices=[item.value for item in StartType])
+    assignment = flight_actions.add_parser("assign-pilot")
+    assignment.add_argument("--work-dir", required=True, type=Path)
+    assignment.add_argument("--flight", required=True)
+    assignment.add_argument("--slot", required=True, type=int)
+    selection = assignment.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--pilot", type=int)
+    selection.add_argument("--unassign", action="store_true")
+    assignment.add_argument("--invalidate-export", action="store_true")
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -402,6 +421,8 @@ def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
         )
     if args.action == "remove":
         return headless_flights.remove_flight(game, args.flight)
+    if args.action == "assign-pilot":
+        return headless_flights.assign_pilot(game, args.flight, args.slot, args.pilot)
     if args.action == "update":
         return headless_flights.update_flight(
             game, args.flight, args.count, args.player_slots, args.start_type
@@ -499,7 +520,21 @@ def main() -> int:
                         lambda game: headless_management.cancel_transfer(game, args.index),
                         invalidate_export=args.invalidate_export,
                     )
-                elif args.command == "squadrons" and args.action != "list":
+                elif args.command == "squadrons" and args.action == "pilot-update":
+                    if not any((args.name, args.role, args.status)):
+                        raise ValueError("Provide --name, --role, or --status.")
+                    result = campaign.edit(
+                        lambda game: headless_management.update_pilot(
+                            game,
+                            args.squadron,
+                            args.pilot,
+                            args.name,
+                            args.role == "player" if args.role else None,
+                            args.status == "leave" if args.status else None,
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "squadrons" and args.action in ("relocate", "cancel-relocation"):
                     destination = args.destination if args.action == "relocate" else None
                     result = campaign.edit(
                         lambda game: headless_management.relocate_squadron(
@@ -535,6 +570,8 @@ def main() -> int:
                             result = headless_management.procurement_catalog(
                                 game, args.base
                             )
+                        elif args.command == "squadrons" and args.action == "pilots":
+                            result = headless_management.squadron_roster(game, args.squadron)
                         elif args.command == "transfers":
                             result = {
                                 "turn": game.turn,

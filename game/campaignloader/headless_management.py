@@ -11,6 +11,7 @@ from game.purchaseadapter import (
     PurchaseAdapter,
 )
 from game.squadrons import Squadron
+from game.squadrons.pilot import Pilot, PilotStatus
 from game.theater import ControlPoint
 from game.transfers import TransferOrder
 
@@ -208,3 +209,60 @@ def reschedule_plan(game: Game) -> dict:
             for package in updated
         ]
     }
+
+
+def roster_pilot(squadron: Squadron, index: int) -> Pilot:
+    if not 0 <= index < len(squadron.current_roster):
+        raise ValueError(f"Unknown pilot index {index} in {squadron.name}.")
+    return squadron.current_roster[index]
+
+
+def describe_pilot(squadron: Squadron, index: int, pilot: Pilot) -> dict:
+    return {
+        "index": index,
+        "name": pilot.name,
+        "player": pilot.player,
+        "status": pilot.status.value,
+        "available": pilot.status is PilotStatus.Active and any(
+            available is pilot for available in squadron.available_pilots
+        ),
+        "missions_flown": pilot.record.missions_flown,
+    }
+
+
+def squadron_roster(game: Game, squadron_id: str) -> dict:
+    squadron = blue_squadron(game, squadron_id)
+    return {
+        "turn": game.turn,
+        "squadron_id": squadron_id,
+        "pilots": [
+            describe_pilot(squadron, index, pilot)
+            for index, pilot in enumerate(squadron.current_roster)
+        ],
+    }
+
+
+def update_pilot(
+    game: Game,
+    squadron_id: str,
+    index: int,
+    name: str | None,
+    player: bool | None,
+    leave: bool | None,
+) -> dict:
+    squadron = blue_squadron(game, squadron_id)
+    pilot = roster_pilot(squadron, index)
+    if name is not None:
+        if not name.strip():
+            raise ValueError("Pilot name cannot be blank.")
+        pilot.name = name
+    if player is not None:
+        if not pilot.alive or not squadron.aircraft.flyable:
+            raise ValueError("Only living pilots with player-flyable aircraft can change role.")
+        pilot.player = player
+    if leave is not None and leave != pilot.on_leave:
+        if leave:
+            squadron.send_on_leave(pilot)
+        else:
+            squadron.return_from_leave(pilot)
+    return {"squadron_id": squadron_id, "pilot": describe_pilot(squadron, index, pilot)}

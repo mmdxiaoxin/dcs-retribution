@@ -44,6 +44,8 @@ Use `transfers create --work-dir DIR --origin BASE_ID --destination BASE_ID --un
 
 Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE_ID` to plan a relocation or `squadrons cancel-relocation --work-dir DIR --squadron SQUADRON_ID` to cancel it.
 
+Use `squadrons pilots --work-dir DIR --squadron SQUADRON_ID` to get pilot roster indexes and availability. Use `squadrons pilot-update` with the same squadron and `--pilot INDEX` to change `--name`, `--role ai|player`, or `--status active|leave`. Use `flights assign-pilot --work-dir DIR --flight FLIGHT_ID --slot N --pilot INDEX` to assign a pilot from that flight's squadron. Flight seats are numbered from 1. Use `--unassign` in place of `--pilot` to clear the seat.
+
 Run `plan validate --work-dir DIR` before exporting. Inspect `can_export`, `blue_client_slots`, and `packages_starting_before_mission` in the output. Blue flights missing pilots prevent a new export. Use `plan reschedule --work-dir DIR` to move early blue packages to the earliest feasible time. If a mission has already been exported, the usual `--invalidate-export` option is required for rescheduling.
 
 Use `plan targets --work-dir DIR` to list mission objectives and their supported DCS task names. Use `packages create --work-dir DIR --target TARGET_ID` to create a package, then use `packages update` or `packages cancel` with its current `--index N`. An explicit `--tot` uses an ISO date and time in the same convention as the campaign start time. Omit it at creation to schedule the package as soon as possible.

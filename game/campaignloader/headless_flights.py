@@ -7,10 +7,11 @@ from game import Game
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.starttype import StartType
+from game.squadrons.pilot import PilotStatus
 from game.theater import ControlPoint, FrontLine, OffMapSpawn
 from game.theater.theatergroundobject import TheaterGroundObject
 
-from .headless_management import blue_base, blue_squadron
+from .headless_management import blue_base, blue_squadron, roster_pilot
 
 Target = ControlPoint | FrontLine | TheaterGroundObject
 
@@ -217,3 +218,28 @@ def remove_flight(game: Game, flight_id: str) -> dict:
     if package.auto_asap:
         package.set_tot_asap(game.conditions.start_time)
     return {"removed_flight_id": flight_id, "package": package_details(game, package)}
+
+
+def assign_pilot(game: Game, flight_id: str, slot: int, pilot_index: int | None) -> dict:
+    flight = blue_flight(game, flight_id)
+    if not 1 <= slot <= flight.count:
+        raise ValueError(f"Choose a flight seat from 1 to {flight.count}.")
+    pilot = roster_pilot(flight.squadron, pilot_index) if pilot_index is not None else None
+    member = list(flight.iter_members())[slot - 1]
+    if member.pilot is not pilot:
+        if pilot is not None and pilot.status is not PilotStatus.Active:
+            raise ValueError(f"{pilot.name} is not active.")
+        flight.set_pilot(slot - 1, pilot)
+        if member.is_player and member.tgp_laser_code is None:
+            apply_default_player_laser_code(member, game.settings, game.laser_code_registry)
+        elif not member.is_player and member.tgp_laser_code is not None:
+            member.release_tgp_laser_code()
+        if flight.departure.required_aircraft_start_type is None:
+            flight.start_type = (
+                game.settings.default_start_type_client
+                if flight.client_count
+                else game.settings.default_start_type
+            )
+        if flight.package.auto_asap:
+            flight.package.set_tot_asap(game.conditions.start_time)
+    return {**flight_details(game, flight), "slot": slot, "pilot_index": pilot_index}

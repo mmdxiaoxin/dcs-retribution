@@ -267,9 +267,15 @@ class Squadron:
         self.available_pilots = list(self.active_pilots)
         self.untasked_aircraft = self.owned_aircraft
 
-    @staticmethod
-    def send_on_leave(pilot: Pilot) -> None:
+    def send_on_leave(self, pilot: Pilot) -> None:
+        if not any(available is pilot for available in self.available_pilots):
+            raise ValueError(
+                f"Unassign {pilot.name} from their flight before sending them on leave."
+            )
         pilot.send_on_leave()
+        self.available_pilots = [
+            available for available in self.available_pilots if available is not pilot
+        ]
 
     def return_from_leave(self, pilot: Pilot) -> None:
         if not self.has_unfilled_pilot_slots:
@@ -277,6 +283,8 @@ class Squadron:
                 f"Cannot return {pilot} from leave because {self} is full"
             )
         pilot.return_from_leave()
+        if not any(available is pilot for available in self.available_pilots):
+            self.available_pilots.append(pilot)
 
     @property
     def faker(self) -> Faker:

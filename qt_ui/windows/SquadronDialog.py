@@ -539,8 +539,11 @@ class SquadronDialog(QDialog):
         if self.check_disabled_button_states(self.toggle_leave_button, index):
             return
         pilot = self.squadron_model.pilot_at_index(index)
+        squadron = self.squadron_model.squadron
         self.toggle_leave_button.setEnabled(
-            not pilot.on_leave or self.squadron_model.squadron.has_unfilled_pilot_slots
+            squadron.has_unfilled_pilot_slots
+            if pilot.on_leave
+            else any(available is pilot for available in squadron.available_pilots)
         )
         self.toggle_leave_button.setText(
             "Return from leave" if pilot.on_leave else "Send on leave"
