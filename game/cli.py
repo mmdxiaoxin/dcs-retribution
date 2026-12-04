@@ -136,6 +136,28 @@ def parse_args() -> argparse.Namespace:
             sides += ("neutral",)
         listing.add_argument("--side", choices=sides, default="all")
         if name == "squadrons":
+            for action in ("show", "configure"):
+                squadron = group_actions.add_parser(action)
+                squadron.add_argument("--work-dir", required=True, type=Path)
+                squadron.add_argument("--squadron", required=True)
+                if action == "configure":
+                    squadron.add_argument("--name")
+                    squadron.add_argument("--nickname")
+                    squadron.add_argument(
+                        "--clear-nickname",
+                        dest="nickname",
+                        action="store_const",
+                        const="",
+                    )
+                    squadron.add_argument("--max-size", type=int)
+                    squadron.add_argument("--primary-task")
+                    squadron.add_argument("--auto-tasks", nargs="*")
+                    livery = squadron.add_mutually_exclusive_group()
+                    livery.add_argument("--livery")
+                    livery.add_argument(
+                        "--livery-set", action=argparse.BooleanOptionalAction
+                    )
+                    squadron.add_argument("--invalidate-export", action="store_true")
             for action in ("relocate", "cancel-relocation"):
                 relocation = group_actions.add_parser(action)
                 relocation.add_argument("--work-dir", required=True, type=Path)
@@ -664,6 +686,21 @@ def main() -> int:
                         ),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "squadrons" and args.action == "configure":
+                    result = campaign.edit(
+                        lambda game: headless_management.configure_squadron(
+                            game,
+                            args.squadron,
+                            name=args.name,
+                            nickname=args.nickname,
+                            max_size=args.max_size,
+                            primary_task=args.primary_task,
+                            auto_tasks=args.auto_tasks,
+                            livery=args.livery,
+                            use_livery_set=args.livery_set,
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "squadrons" and args.action == "pilot-update":
                     if not any((args.name, args.role, args.status)):
                         raise ValueError("Provide --name, --role, or --status.")
@@ -749,6 +786,10 @@ def main() -> int:
                         elif args.command == "procure":
                             result = headless_management.procurement_catalog(
                                 game, args.base
+                            )
+                        elif args.command == "squadrons" and args.action == "show":
+                            result = headless_management.describe_squadron(
+                                headless_management.blue_squadron(game, args.squadron)
                             )
                         elif args.command == "squadrons" and args.action == "pilots":
                             result = headless_management.squadron_roster(

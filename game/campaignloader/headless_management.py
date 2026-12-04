@@ -3,6 +3,7 @@
 from typing import Any, TypeVar
 
 from game import Game
+from game.ato.flighttype import FlightType
 from game.ato.launchchecks import packages_starting_before
 from game.dcs.groundunittype import GroundUnitType
 from game.purchaseadapter import (
@@ -32,6 +33,85 @@ def blue_squadron(game: Game, squadron_id: str) -> Squadron:
     raise ValueError(
         f"Unknown blue squadron: {squadron_id}. Use 'squadrons list --side blue'."
     )
+
+
+def describe_squadron(squadron: Squadron) -> dict:
+    return {
+        "squadron_id": str(squadron.id),
+        "name": squadron.name,
+        "nickname": squadron.nickname,
+        "aircraft": squadron.aircraft.variant_id,
+        "base_id": str(squadron.location.id),
+        "max_size": squadron.max_size,
+        "owned_aircraft": squadron.owned_aircraft,
+        "pending_deliveries": squadron.pending_deliveries,
+        "primary_task": squadron.primary_task.value,
+        "auto_tasks": sorted(
+            task.value for task in squadron.auto_assignable_mission_types
+        ),
+        "supported_tasks": [
+            task.value for task in FlightType if squadron.capable_of(task)
+        ],
+        "livery": squadron.livery,
+        "has_livery_set": bool(squadron.livery_set),
+        "use_livery_set": squadron.use_livery_set,
+    }
+
+
+def configure_squadron(
+    game: Game,
+    squadron_id: str,
+    *,
+    name: str | None,
+    nickname: str | None,
+    max_size: int | None,
+    primary_task: str | None,
+    auto_tasks: list[str] | None,
+    livery: str | None,
+    use_livery_set: bool | None,
+) -> dict:
+    if all(
+        value is None
+        for value in (
+            name,
+            nickname,
+            max_size,
+            primary_task,
+            auto_tasks,
+            livery,
+            use_livery_set,
+        )
+    ):
+        raise ValueError("Provide at least one squadron setting to change.")
+    squadron = blue_squadron(game, squadron_id)
+    if name is not None and not name.strip():
+        raise ValueError("Squadron name cannot be empty.")
+    if max_size is not None and max_size < 1:
+        raise ValueError("Maximum squadron size must be at least one.")
+    supported = {task.value: task for task in FlightType if squadron.capable_of(task)}
+    for task in [primary_task, *(auto_tasks or [])]:
+        if task is not None and task not in supported:
+            raise ValueError(f"{squadron.aircraft.variant_id} cannot perform {task}.")
+    if use_livery_set and not squadron.livery_set:
+        raise ValueError("This squadron has no configured livery set.")
+    if name is not None:
+        squadron.name = name
+    if nickname is not None:
+        squadron.nickname = nickname or None
+    if max_size is not None:
+        squadron.max_size = max_size
+    if primary_task is not None:
+        squadron.primary_task = supported[primary_task]
+    if auto_tasks is not None:
+        squadron.set_auto_assignable_mission_types(
+            supported[task] for task in auto_tasks
+        )
+    if livery is not None:
+        squadron.livery = None if livery == "auto" else livery
+        squadron.use_livery_set = False
+    if use_livery_set is not None:
+        squadron.use_livery_set = use_livery_set
+    return describe_squadron(squadron)
 
 
 def ground_catalog(game: Game) -> dict[str, GroundUnitType]:
@@ -132,7 +212,8 @@ def describe_transfer(index: int, transfer: TransferOrder) -> dict:
 
 def transfers(game: Game) -> list[dict]:
     return [
-        describe_transfer(index, order) for index, order in enumerate(game.blue.transfers)
+        describe_transfer(index, order)
+        for index, order in enumerate(game.blue.transfers)
     ]
 
 
@@ -161,7 +242,9 @@ def create_transfer(
         if unit is None or type(quantity) is not int or quantity < 1:
             raise ValueError(f"Invalid unit or quantity: {unit_id} = {quantity!r}.")
         if origin.base.total_units_of_type(unit) < quantity:
-            raise ValueError(f"{origin.name} does not have {quantity} available {unit_id}.")
+            raise ValueError(
+                f"{origin.name} does not have {quantity} available {unit_id}."
+            )
         units[unit] = quantity
 
     order = TransferOrder(origin, destination, units, request_airflift=airlift)
@@ -191,7 +274,9 @@ def relocate_squadron(game: Game, squadron_id: str, destination_id: str | None) 
         squadron.plan_relocation(destination, game.conditions.start_time)
     return {
         "squadron_id": squadron_id,
-        "destination_id": str(squadron.destination.id) if squadron.destination else None,
+        "destination_id": (
+            str(squadron.destination.id) if squadron.destination else None
+        ),
     }
 
 
@@ -223,9 +308,8 @@ def describe_pilot(squadron: Squadron, index: int, pilot: Pilot) -> dict:
         "name": pilot.name,
         "player": pilot.player,
         "status": pilot.status.value,
-        "available": pilot.status is PilotStatus.Active and any(
-            available is pilot for available in squadron.available_pilots
-        ),
+        "available": pilot.status is PilotStatus.Active
+        and any(available is pilot for available in squadron.available_pilots),
         "missions_flown": pilot.record.missions_flown,
     }
 
@@ -258,7 +342,9 @@ def update_pilot(
         pilot.name = name
     if player is not None:
         if not pilot.alive or not squadron.aircraft.flyable:
-            raise ValueError("Only living pilots with player-flyable aircraft can change role.")
+            raise ValueError(
+                "Only living pilots with player-flyable aircraft can change role."
+            )
         pilot.player = player
     if leave is not None and leave != pilot.on_leave:
         if leave:
