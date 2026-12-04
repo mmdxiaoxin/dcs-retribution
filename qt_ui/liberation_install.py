@@ -188,13 +188,15 @@ def get_last_save_file():
         return None
 
 
-def replace_mission_scripting_file():
+def replace_mission_scripting_file(backup_path: Path | None = None):
     install_dir = get_dcs_install_directory()
     mission_scripting_path = os.path.join(
         install_dir, "Scripts", "MissionScripting.lua"
     )
     liberation_scripting_path = "./resources/scripts/MissionScripting.lua"
-    backup_scripting_path = "./resources/scripts/MissionScripting.original.lua"
+    backup_scripting_path = (
+        backup_path or "./resources/scripts/MissionScripting.original.lua"
+    )
     if install_dir != "" and os.path.isfile(mission_scripting_path):
         with open(mission_scripting_path, "r") as ms:
             current_file_content = ms.read()
@@ -204,21 +206,47 @@ def replace_mission_scripting_file():
         # Save original file
         if current_file_content != liberation_file_content:
             copyfile(mission_scripting_path, backup_scripting_path)
+        elif backup_path is not None:
+            raise RuntimeError(
+                "DCS MissionScripting.lua is already patched. Close its owning GUI session first."
+            )
 
-        # Replace DCS file
-        copyfile(liberation_scripting_path, mission_scripting_path)
+        # Restore the saved original if the replacement fails partway through.
+        try:
+            copyfile(liberation_scripting_path, mission_scripting_path)
+        except OSError:
+            if backup_path is not None:
+                copyfile(backup_scripting_path, mission_scripting_path)
+            raise
+        logging.info("Temporarily installed Retribution's MissionScripting.lua")
 
 
-def restore_original_mission_scripting():
-    install_dir = get_dcs_install_directory()
+def restore_original_mission_scripting(
+    backup_path: Path | None = None, install_dir: str | None = None
+):
+    if install_dir is None:
+        install_dir = get_dcs_install_directory()
     mission_scripting_path = os.path.join(
         install_dir, "Scripts", "MissionScripting.lua"
     )
-    backup_scripting_path = "./resources/scripts/MissionScripting.original.lua"
+    backup_scripting_path = (
+        backup_path or "./resources/scripts/MissionScripting.original.lua"
+    )
 
     if (
         install_dir != ""
         and os.path.isfile(backup_scripting_path)
         and os.path.isfile(mission_scripting_path)
     ):
+        if (
+            backup_path is not None
+            and Path(mission_scripting_path).read_bytes()
+            != Path("resources/scripts/MissionScripting.lua").read_bytes()
+        ):
+            logging.warning(
+                "MissionScripting.lua changed during the GUI session. Original kept at %s.",
+                backup_path,
+            )
+            return
         copyfile(backup_scripting_path, mission_scripting_path)
+        logging.info("Restored original DCS MissionScripting.lua")

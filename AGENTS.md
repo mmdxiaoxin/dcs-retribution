@@ -63,7 +63,9 @@ Use `ground-objects options --work-dir DIR --object ID` to find replacement grou
 
 Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an existing local `.retribution` or `.liberation` save. Import only saves you trust. Use `export-save --work-dir DIR --save FILE.retribution` to write a copy of the current turn to a new file. Use `export-mission` after import to create a matching mission ID and snapshot for that turn.
 
-To edit a CLI campaign in the GUI, export a copy with `export-save`, open that copy in Retribution, and save your edits without advancing the turn. Then run:
+Use `python -m game.cli gui --work-dir DIR` to open a copy of the current draft in Retribution. The command requires the desktop dependencies and the built map at `client/build/index.html`. It reports the GUI copy in `save` and its startup log in `log`. Close any existing Retribution window before starting a new session. To enable the GUI's temporary Lua replacement, exit DCS, add `--dcs-install DCS_PATH`, then start DCS after the GUI opens. Close the GUI normally to restore the backed-up script.
+
+To edit a CLI campaign in the GUI, use `gui` or open a copy from `export-save`. Save your edits without advancing the turn. Then run:
 
 ```powershell
 python -m game.cli import-gui-save --work-dir DIR --save EDITED.retribution --invalidate-export

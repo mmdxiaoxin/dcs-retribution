@@ -3,13 +3,14 @@ import logging
 import ntpath
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 import yaml
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox, QSplashScreen
 from dcs.liveries.liverycache import LiveryCache
@@ -38,12 +39,19 @@ from qt_ui.windows.preferences.QLiberationFirstStartWindow import (
     QLiberationFirstStartWindow,
 )
 
+
 def on_game_load(game: Optional[Game]) -> None:
     EventStream.drain()
     EventStream.put_nowait(GameUpdateEvents().game_loaded(game))
 
 
-def run_ui(game: Optional[Game], ui_flags: UiFlags) -> None:
+def run_ui(
+    game: Optional[Game],
+    ui_flags: UiFlags,
+    *,
+    mission_scripting_backup: Path | None = None,
+    on_ready: Callable[[], None] | None = None,
+) -> None:
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
@@ -111,33 +119,35 @@ def run_ui(game: Optional[Game], ui_flags: UiFlags) -> None:
             message_box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.Ok)
             message_box.setCheckBox(ignore_checkbox)
             message_box.exec_()
-    # Replace DCS Mission scripting file to allow DCS Retribution to work
+    install_dir = liberation_install.get_dcs_install_directory()
     try:
-        liberation_install.replace_mission_scripting_file()
-    except Exception as e:
-        logging.error(e)
-        error_dialog = QtWidgets.QErrorMessage()
-        error_dialog.setWindowTitle("Wrong DCS installation directory.")
-        error_dialog.showMessage(
-            "Unable to modify Mission Scripting file. Possible issues with rights. "
-            "Try running as admin, or please perform the modification of the MissionScripting file manually."
+        try:
+            liberation_install.replace_mission_scripting_file(mission_scripting_backup)
+        except Exception as e:
+            if on_ready is not None:
+                raise
+            logging.error(e)
+            error_dialog = QtWidgets.QErrorMessage()
+            error_dialog.setWindowTitle("Wrong DCS installation directory.")
+            error_dialog.showMessage(
+                "Unable to modify Mission Scripting file. Possible issues with rights. "
+                "Try running as admin, or please perform the modification of the MissionScripting file manually."
+            )
+            error_dialog.exec()
+
+        GameUpdateSignal()
+        GameUpdateSignal.get_instance().game_loaded.connect(on_game_load)
+
+        window = QLiberationWindow(game, ui_flags)
+        window.showMaximized()
+        splash.finish(window)
+        if on_ready is not None:
+            QTimer.singleShot(0, on_ready)
+        qt_execution_code = app.exec()
+    finally:
+        liberation_install.restore_original_mission_scripting(
+            mission_scripting_backup, install_dir
         )
-        error_dialog.exec()
-
-    # Apply CSS (need works)
-    GameUpdateSignal()
-    GameUpdateSignal.get_instance().game_loaded.connect(on_game_load)
-
-    # Start window
-    window = QLiberationWindow(game, ui_flags)
-    window.showMaximized()
-    splash.finish(window)
-    qt_execution_code = app.exec()
-
-    # Restore Mission Scripting file
-    logging.info("QT App terminated with status code : " + str(qt_execution_code))
-    logging.info("Attempt to restore original mission scripting file")
-    liberation_install.restore_original_mission_scripting()
     logging.info("QT process exited with code : " + str(qt_execution_code))
 
 

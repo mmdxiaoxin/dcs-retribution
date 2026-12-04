@@ -29,6 +29,7 @@ from game.campaignloader import (
     headless_forcegroups,
     headless_groundobjects,
     headless_groundpurchase,
+    headless_gui,
     headless_layouts,
     headless_liveries,
     headless_management,
@@ -280,6 +281,15 @@ def parse_args() -> argparse.Namespace:
     )
     export_save.add_argument("--work-dir", required=True, type=Path)
     export_save.add_argument("--save", required=True, type=Path)
+    gui = commands.add_parser(
+        "gui", help="Open a copy of the current campaign in Retribution."
+    )
+    gui.add_argument("--work-dir", required=True, type=Path)
+    gui.add_argument(
+        "--dcs-install",
+        type=Path,
+        help="Temporarily enable DCS result export until the GUI closes.",
+    )
     doctor = commands.add_parser(
         "doctor", help="Inspect DCS result export and state files."
     )
@@ -1106,6 +1116,8 @@ def main() -> int:
                 campaign = HeadlessCampaign(args.work_dir)
                 if args.command == "export-save":
                     result = campaign.export_save(args.save)
+                elif args.command == "gui":
+                    result = headless_gui.launch_gui(campaign, args.dcs_install)
                 elif args.command == "import-gui-save":
                     result = campaign.import_gui_save(
                         args.save, invalidate_export=args.invalidate_export
