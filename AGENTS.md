@@ -34,6 +34,8 @@ python -m game.cli settings show --work-dir build/headless-demo-001
 
 Use the base, squadron, and flight IDs from the JSON when referring to those objects. Package indexes refer to the listed coalition's current order. The queries load the current campaign save and leave its contents intact.
 
+Use `map show --work-dir DIR` for the same map data the GUI reads. For a movable blue base or map object, use `map in-range` or `map move` with `--base ID` or `--object ID` and either `--lat LAT --lng LNG` from the map or `--x X --y Y` in DCS map coordinates. `map cancel-travel` clears the queued destination for the same ID. Moves enforce the same ownership, movement range, and land constraints as the GUI.
+
 Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an existing local `.retribution` or `.liberation` save. Import only saves you trust. Use `export-save --work-dir DIR --save FILE.retribution` to write a copy of the current turn to a new file. Use `export-mission` after import to create a matching mission ID and snapshot for that turn.
 
 Use `settings apply --work-dir DIR --file changes.json` to edit campaign options. For example, `{"automate_front_line_reinforcements": true, "default_start_type_client": "Warm"}` uses a GUI option key and a start-type choice. Edits create a new draft within the current turn. Once a mission has been exported, pass `--invalidate-export` to retire its mission ID and start a new draft, then run `export-mission` again. Retired exports and their snapshots stay on disk.

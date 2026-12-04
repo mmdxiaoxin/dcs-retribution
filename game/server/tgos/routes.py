@@ -9,7 +9,7 @@ from game import Game
 from .models import TgoJs
 from ..dependencies import GameContext
 from ..leaflet import LeafletPoint
-from game.theater.theatergroundobject import ShipGroundObject
+from game.theater.mapmovement import movable_subject, set_map_destination
 
 router: APIRouter = APIRouter(prefix="/tgos")
 
@@ -33,16 +33,14 @@ def tgo_destination_in_range(
     tgo_id: UUID, lat: float, lng: float, game: Game = Depends(GameContext.require)
 ) -> bool:
     tgo = game.db.tgos.get(tgo_id)
-    if not isinstance(tgo, ShipGroundObject):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, detail=f"{tgo} is not a movable ship"
-        )
-    if not tgo.control_point.captured.is_blue:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, detail=f"{tgo} is not owned by the player"
-        )
+    try:
+        ship = movable_subject(tgo)
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     point = Point.from_latlng(LatLng(lat, lng), game.theater.terrain)
-    return tgo.destination_in_range(point)
+    return ship.destination_in_range(point)
 
 
 @router.put(
@@ -57,35 +55,15 @@ def set_tgo_destination(
     game: Game = Depends(GameContext.require),
 ) -> None:
     tgo = game.db.tgos.get(tgo_id)
-    if not isinstance(tgo, ShipGroundObject):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, detail=f"{tgo} is not a movable ship"
-        )
-    if not tgo.control_point.captured.is_blue:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, detail=f"{tgo} is not owned by the player"
-        )
     point = Point.from_latlng(
         LatLng(destination.lat, destination.lng), game.theater.terrain
     )
-    if not tgo.destination_in_range(point):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move {tgo} more than "
-            f"{tgo.max_move_distance.nautical_miles}nm.",
-        )
-    # Only enforce the sea/land constraint when the theater has a landmap;
-    # without one is_in_sea() returns False for every point, which would reject
-    # all moves (carriers face the same gap and likewise skip the check).
-    if game.theater.landmap and (
-        not game.theater.is_in_sea(point)
-        or game.theater.landmap.land_inbetween(tgo.position, point)
-    ):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move {tgo} over land or out of the sea.",
-        )
-    tgo.target_position = point
+    try:
+        set_map_destination(game.theater, tgo, point)
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     from .. import EventStream
 
     with EventStream.event_context() as events:
@@ -102,15 +80,12 @@ def clear_tgo_destination(
     tgo_id: UUID, game: Game = Depends(GameContext.require)
 ) -> None:
     tgo = game.db.tgos.get(tgo_id)
-    if not isinstance(tgo, ShipGroundObject):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, detail=f"{tgo} is not a movable ship"
-        )
-    if not tgo.control_point.captured.is_blue:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, detail=f"{tgo} is not owned by the player"
-        )
-    tgo.target_position = None
+    try:
+        set_map_destination(game.theater, tgo, None)
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     from .. import EventStream
 
     with EventStream.event_context() as events:

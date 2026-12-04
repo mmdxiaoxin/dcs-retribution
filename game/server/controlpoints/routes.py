@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, status
 from starlette.responses import Response
 
 from game import Game
-from game.theater.player import Player
+from game.theater.mapmovement import set_map_destination
 from .models import ControlPointJs
 from ..dependencies import GameContext
 from ..leaflet import LeafletPoint
@@ -74,32 +74,15 @@ def set_destination(
             status.HTTP_404_NOT_FOUND,
             detail=f"Game has no control point with ID {cp_id}",
         )
-    if not cp.moveable:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=f"{cp} is not mobile")
-    if not cp.captured.is_blue:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, detail=f"{cp} is not owned by the player"
-        )
-
     point = Point.from_latlng(
         LatLng(destination.lat, destination.lng), game.theater.terrain
     )
-    if not cp.destination_in_range(point):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move {cp} more than "
-            f"{cp.max_move_distance.nautical_miles}nm.",
-        )
-    if (
-        cp.is_fleet
-        and game.theater.landmap
-        and game.theater.landmap.land_inbetween(cp.position, point)
-    ):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot move {cp} over land.",
-        )
-    cp.target_position = point
+    try:
+        set_map_destination(game.theater, cp, point)
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     from .. import EventStream
 
     with EventStream.event_context() as events:
@@ -119,14 +102,10 @@ def cancel_travel(cp_id: UUID, game: Game = Depends(GameContext.require)) -> Non
             status.HTTP_404_NOT_FOUND,
             detail=f"Game has no control point with ID {cp_id}",
         )
-    if not cp.moveable:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=f"{cp} is not mobile")
-    if not cp.captured.is_blue:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, detail=f"{cp} is not owned by the player"
-        )
-
-    cp.target_position = None
+    try:
+        set_map_destination(game.theater, cp, None)
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(error)) from error
     from .. import EventStream
 
     with EventStream.event_context() as events:

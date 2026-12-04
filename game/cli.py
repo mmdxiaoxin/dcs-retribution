@@ -24,6 +24,7 @@ from game.campaignloader import (
     headless_diagnostics,
     headless_flights,
     headless_management,
+    headless_map,
     headless_payload,
     headless_queries,
     headless_waypoints,
@@ -53,7 +54,9 @@ def parse_args() -> argparse.Namespace:
         "generate", help="Create a save and first-turn .miz."
     )
     generate.add_argument("--campaign", required=True, type=Path, help="Campaign file.")
-    generate.add_argument("--config", type=Path, help="Optional JSON campaign configuration.")
+    generate.add_argument(
+        "--config", type=Path, help="Optional JSON campaign configuration."
+    )
     generate.add_argument(
         "--blue", help="Override the campaign's recommended blue faction."
     )
@@ -80,28 +83,44 @@ def parse_args() -> argparse.Namespace:
         "export-mission", help="Export the current turn's .miz."
     )
     export.add_argument("--work-dir", required=True, type=Path)
-    export.add_argument("--simulate-seconds", type=int, help="Advance up to this many simulation seconds.")
+    export.add_argument(
+        "--simulate-seconds",
+        type=int,
+        help="Advance up to this many simulation seconds.",
+    )
     export.add_argument("--invalidate-export", action="store_true")
     apply = commands.add_parser("apply-results", help="Settle a finished mission.")
     apply.add_argument("--work-dir", required=True, type=Path)
     apply.add_argument(
         "--results", required=True, type=Path, help="DCS state JSON file."
     )
-    apply.add_argument("--force-end", action="store_true", help="Settle an unfinished result.")
-    preview = commands.add_parser("preview-results", help="Show losses before settlement.")
+    apply.add_argument(
+        "--force-end", action="store_true", help="Settle an unfinished result."
+    )
+    preview = commands.add_parser(
+        "preview-results", help="Show losses before settlement."
+    )
     preview.add_argument("--work-dir", required=True, type=Path)
     preview.add_argument("--results", required=True, type=Path)
-    skip = commands.add_parser("skip-turn", help="Advance the campaign without a mission.")
+    skip = commands.add_parser(
+        "skip-turn", help="Advance the campaign without a mission."
+    )
     skip.add_argument("--work-dir", required=True, type=Path)
     skip.add_argument("--expect-turn", type=int)
     skip.add_argument("--invalidate-export", action="store_true")
-    import_save = commands.add_parser("import-save", help="Import a local campaign save.")
+    import_save = commands.add_parser(
+        "import-save", help="Import a local campaign save."
+    )
     import_save.add_argument("--work-dir", required=True, type=Path)
     import_save.add_argument("--save", required=True, type=Path)
-    export_save = commands.add_parser("export-save", help="Copy the current campaign save.")
+    export_save = commands.add_parser(
+        "export-save", help="Copy the current campaign save."
+    )
     export_save.add_argument("--work-dir", required=True, type=Path)
     export_save.add_argument("--save", required=True, type=Path)
-    doctor = commands.add_parser("doctor", help="Inspect DCS result export and state files.")
+    doctor = commands.add_parser(
+        "doctor", help="Inspect DCS result export and state files."
+    )
     doctor.add_argument("--work-dir", type=Path)
     doctor.add_argument("--dcs-install", type=Path)
     doctor.add_argument("--results", type=Path)
@@ -166,7 +185,9 @@ def parse_args() -> argparse.Namespace:
         if action != "remove":
             flight.add_argument("--count", type=int, required=action == "add")
             flight.add_argument("--player-slots", type=int)
-            flight.add_argument("--start-type", choices=[item.value for item in StartType])
+            flight.add_argument(
+                "--start-type", choices=[item.value for item in StartType]
+            )
     assignment = flight_actions.add_parser("assign-pilot")
     assignment.add_argument("--work-dir", required=True, type=Path)
     assignment.add_argument("--flight", required=True)
@@ -175,9 +196,19 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--pilot", type=int)
     selection.add_argument("--unassign", action="store_true")
     assignment.add_argument("--invalidate-export", action="store_true")
-    waypoints = commands.add_parser("waypoints", help="Inspect and edit blue flight routes.")
+    waypoints = commands.add_parser(
+        "waypoints", help="Inspect and edit blue flight routes."
+    )
     waypoint_actions = waypoints.add_subparsers(dest="action", required=True)
-    for action in ("list", "move", "rename", "altitude", "insert-nav", "delete", "append-rtb"):
+    for action in (
+        "list",
+        "move",
+        "rename",
+        "altitude",
+        "insert-nav",
+        "delete",
+        "append-rtb",
+    ):
         waypoint = waypoint_actions.add_parser(action)
         waypoint.add_argument("--work-dir", required=True, type=Path)
         waypoint.add_argument("--flight", required=True)
@@ -194,7 +225,9 @@ def parse_args() -> argparse.Namespace:
             waypoint.add_argument("--feet", type=int, required=True)
         if action == "delete":
             waypoint.add_argument("--custom", action="store_true")
-    comms = commands.add_parser("comms", help="Inspect and edit mission radio assignments.")
+    comms = commands.add_parser(
+        "comms", help="Inspect and edit mission radio assignments."
+    )
     comms_actions = comms.add_subparsers(dest="action", required=True)
     for action in ("show", "set"):
         assignment = comms_actions.add_parser(action)
@@ -210,7 +243,9 @@ def parse_args() -> argparse.Namespace:
             assignment.add_argument("--tacan")
             assignment.add_argument("--tacan-name")
             assignment.add_argument("--invalidate-export", action="store_true")
-    payload = commands.add_parser("payload", help="Inspect and edit DCS aircraft payloads.")
+    payload = commands.add_parser(
+        "payload", help="Inspect and edit DCS aircraft payloads."
+    )
     payload_actions = payload.add_subparsers(dest="action", required=True)
     for action in ("show", "options", "set"):
         aircraft = payload_actions.add_parser(action)
@@ -241,7 +276,9 @@ def parse_args() -> argparse.Namespace:
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
     show.add_argument("--work-dir", required=True, type=Path)
-    settings_apply = actions.add_parser("apply", help="Apply settings from a JSON file.")
+    settings_apply = actions.add_parser(
+        "apply", help="Apply settings from a JSON file."
+    )
     settings_apply.add_argument("--work-dir", required=True, type=Path)
     settings_apply.add_argument("--file", required=True, type=Path)
     settings_apply.add_argument("--invalidate-export", action="store_true")
@@ -259,7 +296,9 @@ def parse_args() -> argparse.Namespace:
         transaction.add_argument("--unit")
         transaction.add_argument("--count", required=True, type=int)
         transaction.add_argument("--invalidate-export", action="store_true")
-    transfer = commands.add_parser("transfers", help="Manage blue ground unit transfers.")
+    transfer = commands.add_parser(
+        "transfers", help="Manage blue ground unit transfers."
+    )
     transfer_actions = transfer.add_subparsers(dest="action", required=True)
     transfer_actions.add_parser("list").add_argument(
         "--work-dir", required=True, type=Path
@@ -275,7 +314,9 @@ def parse_args() -> argparse.Namespace:
     cancel.add_argument("--work-dir", required=True, type=Path)
     cancel.add_argument("--index", required=True, type=int)
     cancel.add_argument("--invalidate-export", action="store_true")
-    plan = commands.add_parser("plan", help="Check and reschedule the blue tasking order.")
+    plan = commands.add_parser(
+        "plan", help="Check and reschedule the blue tasking order."
+    )
     plan_actions = plan.add_subparsers(dest="action", required=True)
     validate = plan_actions.add_parser("validate")
     validate.add_argument("--work-dir", required=True, type=Path)
@@ -284,6 +325,24 @@ def parse_args() -> argparse.Namespace:
     reschedule = plan_actions.add_parser("reschedule")
     reschedule.add_argument("--work-dir", required=True, type=Path)
     reschedule.add_argument("--invalidate-export", action="store_true")
+    map_parser = commands.add_parser(
+        "map", help="Inspect the campaign map and plan destinations."
+    )
+    map_actions = map_parser.add_subparsers(dest="action", required=True)
+    map_actions.add_parser("show").add_argument("--work-dir", required=True, type=Path)
+    for action in ("in-range", "move", "cancel-travel"):
+        destination = map_actions.add_parser(action)
+        destination.add_argument("--work-dir", required=True, type=Path)
+        target = destination.add_mutually_exclusive_group(required=True)
+        target.add_argument("--base")
+        target.add_argument("--object")
+        if action != "cancel-travel":
+            destination.add_argument("--x", type=float)
+            destination.add_argument("--y", type=float)
+            destination.add_argument("--lat", type=float)
+            destination.add_argument("--lng", type=float)
+        if action != "in-range":
+            destination.add_argument("--invalidate-export", action="store_true")
     return parser.parse_args()
 
 
@@ -433,7 +492,11 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
                     f"Unknown faction {faction!r}. Use 'catalog' to list factions."
                 )
         start_date = args.date or campaign.recommended_start_date or date.today()
-        config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config else {}
+        config = (
+            json.loads(args.config.read_text(encoding="utf-8-sig"))
+            if args.config
+            else {}
+        )
         settings, options = campaign_options(campaign, config)
         game = create_campaign_game(
             campaign,
@@ -477,7 +540,9 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
 def edit_mission_plan(game: Game, args: argparse.Namespace) -> dict:
     if args.command == "packages":
         if args.action == "create":
-            return headless_flights.create_package(game, args.target, args.name, args.tot)
+            return headless_flights.create_package(
+                game, args.target, args.name, args.tot
+            )
         if args.action == "cancel":
             return headless_flights.cancel_package(game, args.index)
         return headless_flights.configure_package(
@@ -520,7 +585,9 @@ def doctor(args: argparse.Namespace) -> dict:
     if args.dcs_install is not None:
         report["dcs"] = headless_diagnostics.inspect_scripting(args.dcs_install)
     if args.results is not None:
-        report["results"] = headless_diagnostics.inspect_results(args.results, expected_mission)
+        report["results"] = headless_diagnostics.inspect_results(
+            args.results, expected_mission
+        )
     return report
 
 
@@ -548,7 +615,9 @@ def main() -> int:
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "apply-results":
-                    result = campaign.apply_results(args.results, force_end=args.force_end)
+                    result = campaign.apply_results(
+                        args.results, force_end=args.force_end
+                    )
                 elif args.command == "preview-results":
                     result = campaign.preview_results(args.results)
                 elif args.command == "skip-turn":
@@ -575,7 +644,9 @@ def main() -> int:
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "transfers" and args.action == "create":
-                    quantities = json.loads(args.units_file.read_text(encoding="utf-8-sig"))
+                    quantities = json.loads(
+                        args.units_file.read_text(encoding="utf-8-sig")
+                    )
                     result = campaign.edit(
                         lambda game: headless_management.create_transfer(
                             game,
@@ -588,7 +659,9 @@ def main() -> int:
                     )
                 elif args.command == "transfers" and args.action == "cancel":
                     result = campaign.edit(
-                        lambda game: headless_management.cancel_transfer(game, args.index),
+                        lambda game: headless_management.cancel_transfer(
+                            game, args.index
+                        ),
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "squadrons" and args.action == "pilot-update":
@@ -605,8 +678,13 @@ def main() -> int:
                         ),
                         invalidate_export=args.invalidate_export,
                     )
-                elif args.command == "squadrons" and args.action in ("relocate", "cancel-relocation"):
-                    destination = args.destination if args.action == "relocate" else None
+                elif args.command == "squadrons" and args.action in (
+                    "relocate",
+                    "cancel-relocation",
+                ):
+                    destination = (
+                        args.destination if args.action == "relocate" else None
+                    )
                     result = campaign.edit(
                         lambda game: headless_management.relocate_squadron(
                             game, args.squadron, destination
@@ -616,6 +694,11 @@ def main() -> int:
                 elif args.command == "plan" and args.action == "reschedule":
                     result = campaign.edit(
                         headless_management.reschedule_plan,
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "map" and args.action in ("move", "cancel-travel"):
+                    result = campaign.edit(
+                        lambda game: headless_map.edit_destination(game, args),
                         invalidate_export=args.invalidate_export,
                     )
                 elif args.command in ("packages", "flights") and args.action != "list":
@@ -644,7 +727,9 @@ def main() -> int:
                     and (args.file is not None or getattr(args, "reset", False))
                 ):
                     result = campaign.edit(
-                        lambda game: headless_aircraft_options.aircraft_options(game, args),
+                        lambda game: headless_aircraft_options.aircraft_options(
+                            game, args
+                        ),
                         invalidate_export=args.invalidate_export,
                     )
                 else:
@@ -666,7 +751,9 @@ def main() -> int:
                                 game, args.base
                             )
                         elif args.command == "squadrons" and args.action == "pilots":
-                            result = headless_management.squadron_roster(game, args.squadron)
+                            result = headless_management.squadron_roster(
+                                game, args.squadron
+                            )
                         elif args.command == "transfers":
                             result = {
                                 "turn": game.turn,
@@ -677,6 +764,11 @@ def main() -> int:
                                 result = headless_flights.target_catalog(game)
                             else:
                                 result = headless_queries.validate_plan(game)
+                        elif args.command == "map":
+                            if args.action == "show":
+                                result = headless_map.map_snapshot(game)
+                            else:
+                                result = headless_map.destination_range(game, args)
                         elif args.command == "waypoints":
                             result = headless_waypoints.waypoint_list(
                                 headless_flights.blue_flight(game, args.flight)
@@ -687,11 +779,15 @@ def main() -> int:
                             )
                         elif args.command == "payload":
                             if args.action in ("properties", "pylon-settings"):
-                                result = headless_aircraft_options.aircraft_options(game, args)
+                                result = headless_aircraft_options.aircraft_options(
+                                    game, args
+                                )
                             else:
                                 flight = headless_flights.blue_flight(game, args.flight)
                                 if args.action == "options":
-                                    result = headless_payload.payload_catalog(game, flight)
+                                    result = headless_payload.payload_catalog(
+                                        game, flight
+                                    )
                                 else:
                                     result = headless_payload.loadout_info(flight)
                         else:
