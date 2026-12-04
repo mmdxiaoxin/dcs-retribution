@@ -19,6 +19,7 @@ from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.starttype import StartType
 from game.campaignloader import (
+    headless_comms,
     headless_diagnostics,
     headless_flights,
     headless_management,
@@ -189,6 +190,22 @@ def parse_args() -> argparse.Namespace:
             waypoint.add_argument("--feet", type=int, required=True)
         if action == "delete":
             waypoint.add_argument("--custom", action="store_true")
+    comms = commands.add_parser("comms", help="Inspect and edit mission radio assignments.")
+    comms_actions = comms.add_subparsers(dest="action", required=True)
+    for action in ("show", "set"):
+        assignment = comms_actions.add_parser(action)
+        assignment.add_argument("--work-dir", required=True, type=Path)
+        target = assignment.add_mutually_exclusive_group(required=True)
+        target.add_argument("--flight")
+        target.add_argument("--package", type=int)
+        if action == "set":
+            assignment.add_argument("--frequency")
+            assignment.add_argument("--modulation", choices=("AM", "FM"))
+            assignment.add_argument("--callsign")
+            assignment.add_argument("--callsign-number", type=int)
+            assignment.add_argument("--tacan")
+            assignment.add_argument("--tacan-name")
+            assignment.add_argument("--invalidate-export", action="store_true")
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -577,6 +594,11 @@ def main() -> int:
                         lambda game: headless_waypoints.edit_waypoints(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "comms" and args.action == "set":
+                    result = campaign.edit(
+                        lambda game: headless_comms.set_comms(game, args),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -610,6 +632,10 @@ def main() -> int:
                         elif args.command == "waypoints":
                             result = headless_waypoints.waypoint_list(
                                 headless_flights.blue_flight(game, args.flight)
+                            )
+                        elif args.command == "comms":
+                            result = headless_comms.comms_info(
+                                headless_comms.comms_target(game, args)
                             )
                         else:
                             result = {

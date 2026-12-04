@@ -22,6 +22,7 @@ from game.game import Game
 from game.radio.RadioFrequencyContainer import RadioFrequencyContainer
 from game.radio.radios import RadioFrequency
 from game.radio.tacan import TacanChannel
+from game.radio.missioncomms import unavailable_blue_tacan
 from game.server import EventStream
 from game.sim.gameupdateevents import GameUpdateEvents
 from game.squadrons.squadron import Pilot, Squadron
@@ -642,20 +643,7 @@ class GameModel:
         """
         if self.game is None:
             return []
-        channels: set[TacanChannel] = set()
-        for p in self.ato_model.ato.packages:
-            for f in p.flights:
-                if f is not exclude and f.tacan is not None:
-                    channels.add(f.tacan)
-        for cp in self.game.theater.control_points_for(True):
-            if cp is not exclude and isinstance(cp, NavalControlPoint):
-                if cp.tacan is not None:
-                    channels.add(cp.tacan)
-        for beacon in Beacons.iter_theater(self.game.theater):
-            if beacon.occupies_tacan_channel:
-                if (channel := beacon.tacan_channel) is not None:
-                    channels.add(channel)
-        return list(channels)
+        return list(unavailable_blue_tacan(self.game, exclude))
 
     def release_freq(self, freq: RadioFrequency):
         if freq:

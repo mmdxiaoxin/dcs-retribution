@@ -6,9 +6,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from game.ato import Flight
 from game.radio.RadioFrequencyContainer import RadioFrequencyContainer
-from game.radio.radios import RadioFrequency, RadioRange, MHz, kHz
+from game.radio.missioncomms import frequency_ranges
+from game.radio.radios import RadioFrequency, MHz
 from qt_ui.models import GameModel
 from qt_ui.windows.QRadioFrequencyDialog import QRadioFrequencyDialog
 
@@ -49,11 +49,9 @@ class QFrequencyWidget(QWidget):
         return f"<b>FREQ: {freq}</b>"
 
     def open_freq_dialog(self) -> None:
-        ranges = [RadioRange(MHz(30), MHz(400), kHz(25))]
-        if isinstance(self.ct, Flight):
-            if self.ct.unit_type.intra_flight_radio is not None:
-                ranges = self.ct.unit_type.intra_flight_radio.ranges
-        self.frequency_dialog = QRadioFrequencyDialog(self, self.ct, ranges)
+        self.frequency_dialog = QRadioFrequencyDialog(
+            self, self.ct, frequency_ranges(self.ct)
+        )
         self.frequency_dialog.accepted.connect(self.assign_frequency)
         self.frequency_dialog.show()
 

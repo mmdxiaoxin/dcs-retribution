@@ -54,6 +54,8 @@ Add a flight with `flights add --work-dir DIR --package N --squadron SQUADRON_ID
 
 Use `waypoints list --work-dir DIR --flight FLIGHT_ID` for zero-based waypoint indexes and DCS map coordinates. Use `waypoints move` with `--index N --x X --y Y`, `rename` with `--index N --name NAME`, or `altitude` with `--feet FT` and an optional `--index N`. `insert-nav --index N` inserts after that waypoint, `delete --index N` removes it, and `append-rtb` appends a landing point and converts the route to a custom plan. Pass `--custom` to delete a waypoint when doing so requires a custom plan. Use `--invalidate-export` when editing an already exported turn.
 
+Use `comms show --work-dir DIR --flight FLIGHT_ID` or `--package INDEX` to inspect the radio ranges and assignments. Use `comms set` with `--frequency "251 MHz"` and optionally `--modulation AM|FM` to set the radio. For a flight, use `--callsign NAME --callsign-number N` or, on a compatible refueling flight, `--tacan 41Y --tacan-name ABC`. Use `auto` as the frequency, callsign, or TACAN value to clear its manual override. Check the returned `warnings` for duplicate assignments or guard frequencies.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
