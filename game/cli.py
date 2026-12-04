@@ -88,12 +88,21 @@ def parse_args() -> argparse.Namespace:
     status.add_argument("--work-dir", required=True, type=Path)
     for name in ("bases", "squadrons", "packages"):
         group = commands.add_parser(name, help=f"Inspect campaign {name}.")
-        listing = group.add_subparsers(dest="action", required=True).add_parser("list")
+        group_actions = group.add_subparsers(dest="action", required=True)
+        listing = group_actions.add_parser("list")
         listing.add_argument("--work-dir", required=True, type=Path)
         sides = ("all", "blue", "red")
         if name == "bases":
             sides += ("neutral",)
         listing.add_argument("--side", choices=sides, default="all")
+        if name == "squadrons":
+            for action in ("relocate", "cancel-relocation"):
+                relocation = group_actions.add_parser(action)
+                relocation.add_argument("--work-dir", required=True, type=Path)
+                relocation.add_argument("--squadron", required=True)
+                relocation.add_argument("--invalidate-export", action="store_true")
+                if action == "relocate":
+                    relocation.add_argument("--destination", required=True)
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
@@ -116,6 +125,22 @@ def parse_args() -> argparse.Namespace:
         transaction.add_argument("--unit")
         transaction.add_argument("--count", required=True, type=int)
         transaction.add_argument("--invalidate-export", action="store_true")
+    transfer = commands.add_parser("transfers", help="Manage blue ground unit transfers.")
+    transfer_actions = transfer.add_subparsers(dest="action", required=True)
+    transfer_actions.add_parser("list").add_argument(
+        "--work-dir", required=True, type=Path
+    )
+    create = transfer_actions.add_parser("create")
+    create.add_argument("--work-dir", required=True, type=Path)
+    create.add_argument("--origin", required=True)
+    create.add_argument("--destination", required=True)
+    create.add_argument("--units-file", required=True, type=Path)
+    create.add_argument("--airlift", action="store_true")
+    create.add_argument("--invalidate-export", action="store_true")
+    cancel = transfer_actions.add_parser("cancel")
+    cancel.add_argument("--work-dir", required=True, type=Path)
+    cancel.add_argument("--index", required=True, type=int)
+    cancel.add_argument("--invalidate-export", action="store_true")
     return parser.parse_args()
 
 
@@ -353,6 +378,31 @@ def main() -> int:
                         ),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "transfers" and args.action == "create":
+                    quantities = json.loads(args.units_file.read_text(encoding="utf-8-sig"))
+                    result = campaign.edit(
+                        lambda game: headless_management.create_transfer(
+                            game,
+                            args.origin,
+                            args.destination,
+                            quantities,
+                            airlift=args.airlift,
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "transfers" and args.action == "cancel":
+                    result = campaign.edit(
+                        lambda game: headless_management.cancel_transfer(game, args.index),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "squadrons" and args.action != "list":
+                    destination = args.destination if args.action == "relocate" else None
+                    result = campaign.edit(
+                        lambda game: headless_management.relocate_squadron(
+                            game, args.squadron, destination
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -371,6 +421,11 @@ def main() -> int:
                             result = headless_management.procurement_catalog(
                                 game, args.base
                             )
+                        elif args.command == "transfers":
+                            result = {
+                                "turn": game.turn,
+                                "transfers": headless_management.transfers(game),
+                            }
                         else:
                             result = {
                                 "turn": game.turn,

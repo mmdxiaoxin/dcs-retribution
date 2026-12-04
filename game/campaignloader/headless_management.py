@@ -1,6 +1,6 @@
 """Headless campaign operations backed by the same models as the desktop UI."""
 
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from game import Game
 from game.dcs.groundunittype import GroundUnitType
@@ -11,6 +11,7 @@ from game.purchaseadapter import (
 )
 from game.squadrons import Squadron
 from game.theater import ControlPoint
+from game.transfers import TransferOrder
 
 PurchaseItem = TypeVar("PurchaseItem")
 
@@ -110,4 +111,83 @@ def procure(
         **purchase_transaction(
             GroundUnitPurchaseAdapter(base, game.blue, game), unit, action, count
         ),
+    }
+
+
+def describe_transfer(index: int, transfer: TransferOrder) -> dict:
+    return {
+        "index": index,
+        "origin_id": str(transfer.origin.id),
+        "destination_id": str(transfer.destination.id),
+        "position_id": str(transfer.position.id),
+        "origin": transfer.origin.name,
+        "destination": transfer.destination.name,
+        "airlift_requested": transfer.request_airflift,
+        "transport": transfer.description,
+        "units": {unit.variant_id: count for unit, count in transfer.units.items()},
+    }
+
+
+def transfers(game: Game) -> list[dict]:
+    return [
+        describe_transfer(index, order) for index, order in enumerate(game.blue.transfers)
+    ]
+
+
+def create_transfer(
+    game: Game,
+    origin_id: str,
+    destination_id: str,
+    quantities: Any,
+    *,
+    airlift: bool,
+) -> dict:
+    origin = blue_base(game, origin_id)
+    destination = blue_base(game, destination_id)
+    if origin == destination or not destination.can_deploy_ground_units:
+        raise ValueError("Choose a different destination that can deploy ground units.")
+    if not game.blue.transit_network.has_path_between(origin, destination):
+        raise ValueError(f"No supply route from {origin.name} to {destination.name}.")
+    if not isinstance(quantities, dict) or not quantities:
+        raise ValueError(
+            "Transfer units must be a nonempty JSON object of unit IDs and quantities."
+        )
+    catalog = ground_catalog(game)
+    units = {}
+    for unit_id, quantity in quantities.items():
+        unit = catalog.get(unit_id)
+        if unit is None or type(quantity) is not int or quantity < 1:
+            raise ValueError(f"Invalid unit or quantity: {unit_id} = {quantity!r}.")
+        if origin.base.total_units_of_type(unit) < quantity:
+            raise ValueError(f"{origin.name} does not have {quantity} available {unit_id}.")
+        units[unit] = quantity
+
+    order = TransferOrder(origin, destination, units, request_airflift=airlift)
+    pending = game.blue.transfers
+    pending.new_transfer(order, game.conditions.start_time)
+    return {"transfer": describe_transfer(pending.index_of_transfer(order), order)}
+
+
+def cancel_transfer(game: Game, index: int) -> dict:
+    pending = game.blue.transfers
+    if not 0 <= index < pending.pending_transfer_count:
+        raise ValueError(f"Unknown transfer index {index}. Use 'transfers list'.")
+    order = pending.transfer_at_index(index)
+    details = describe_transfer(index, order)
+    pending.cancel_transfer(order)
+    return {"canceled": details}
+
+
+def relocate_squadron(game: Game, squadron_id: str, destination_id: str | None) -> dict:
+    squadron = blue_squadron(game, squadron_id)
+    if destination_id is None:
+        squadron.cancel_relocation()
+    else:
+        destination = blue_base(game, destination_id)
+        if squadron.location == destination:
+            raise ValueError(f"{squadron.name} is already based at {destination.name}.")
+        squadron.plan_relocation(destination, game.conditions.start_time)
+    return {
+        "squadron_id": squadron_id,
+        "destination_id": str(squadron.destination.id) if squadron.destination else None,
     }

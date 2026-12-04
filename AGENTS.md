@@ -38,6 +38,10 @@ Use `settings apply --work-dir DIR --file changes.json` to edit campaign options
 
 Use `procure list --work-dir DIR --base BASE_ID` to get the available blue orders, prices and quantities. Use `procure buy` or `procure sell` with `--work-dir DIR --count N`, plus `--base BASE_ID --unit UNIT` for ground units or `--squadron SQUADRON_ID` for aircraft. Ground sales cancel pending orders, matching the GUI. Use `--invalidate-export` when making changes to a turn that already has an exported mission.
 
+Use `transfers create --work-dir DIR --origin BASE_ID --destination BASE_ID --units-file units.json` to move ground units. The file maps unit IDs from `procure list` to positive quantities. Add `--airlift` to request air transport. Use `transfers list --work-dir DIR` to see pending transfers and `transfers cancel --work-dir DIR --index N` to cancel the listed order. Refresh the list before using an index after any edit.
+
+Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE_ID` to plan a relocation or `squadrons cancel-relocation --work-dir DIR --squadron SQUADRON_ID` to cancel it.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.

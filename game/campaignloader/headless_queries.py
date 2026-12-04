@@ -9,7 +9,7 @@ from game.theater import ControlPoint
 
 
 def inventory(base: ControlPoint) -> dict[str, int]:
-    return {unit.name: count for unit, count in base.base.armor.items()}
+    return {unit.variant_id: count for unit, count in base.base.armor.items()}
 
 
 def status(game: Game, save: Path, export: dict | None) -> dict:
@@ -51,7 +51,8 @@ def bases(game: Game, side: str) -> list[dict]:
             "runway_operational": base.runway_is_operational(),
             "armor": inventory(base),
             "ground_orders": {
-                unit.name: count for unit, count in base.ground_unit_orders.units.items()
+                unit.variant_id: count
+                for unit, count in base.ground_unit_orders.units.items()
             },
         }
         for base in game.theater.controlpoints
@@ -69,6 +70,7 @@ def squadrons(game: Game, side: str) -> list[dict]:
             "flyable": squadron.aircraft.flyable,
             "base_id": str(squadron.location.id),
             "base": squadron.location.name,
+            "destination_id": str(squadron.destination.id) if squadron.destination else None,
             "owned_aircraft": squadron.owned_aircraft,
             "untasked_aircraft": squadron.untasked_aircraft,
             "pending_deliveries": squadron.pending_deliveries,
