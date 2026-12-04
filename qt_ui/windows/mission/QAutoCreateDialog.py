@@ -14,9 +14,12 @@ from PySide6.QtWidgets import (
 
 from game import Game
 from game.ato import FlightType
-from game.commander.missionproposals import ProposedFlight, ProposedMission
-from game.commander.packagefulfiller import PackageFulfiller
-from game.profiling import MultiEventTracer
+from game.commander.manualpackage import (
+    NO_CAS_SUPPORT,
+    PRIMARY_TASKS,
+    plan_requested_package,
+)
+from game.commander.missionproposals import ProposedFlight
 from game.theater.player import Player
 from qt_ui.models import PackageModel
 from qt_ui.uiconstants import EVENT_ICONS
@@ -183,21 +186,10 @@ class QAutoCreateDialog(QDialog):
         self.setLayout(self.layout)
 
         self.primary_combobox.currentIndexChanged.connect(self.on_primary_task_changed)
-        primary_tasks = {
-            FlightType.STRIKE,
-            FlightType.OCA_AIRCRAFT,
-            FlightType.OCA_RUNWAY,
-            FlightType.DEAD,
-            FlightType.ANTISHIP,
-            FlightType.BAI,
-            FlightType.CAS,
-            FlightType.ARMED_RECON,
-            FlightType.AIR_ASSAULT,
-        }
         for mt in self.package.target.mission_types(
             Player.BLUE if self.is_ownfor else Player.RED
         ):
-            if mt in primary_tasks:
+            if mt in PRIMARY_TASKS:
                 self.primary_combobox.addItem(mt.value, mt)
         self.primary_combobox.setCurrentIndex(0)
         self._load_aircraft_types()
@@ -226,7 +218,11 @@ class QAutoCreateDialog(QDialog):
 
     def on_primary_task_changed(self) -> None:
         disable = self.primary_combobox.currentData() == FlightType.CAS
-        to_disable = [self.escort, self.sead_escort, self.sead]
+        to_disable = [
+            box
+            for box, (task, _, _) in self.checkboxes.items()
+            if task in NO_CAS_SUPPORT
+        ]
         for cb in to_disable:
             if disable:
                 cb.setChecked(False)
@@ -234,11 +230,14 @@ class QAutoCreateDialog(QDialog):
         self._load_aircraft_types()
 
     def on_create_clicked(self) -> None:
+        primary = self.primary_combobox.currentData()
+        if primary is None:
+            return
         pf: List[ProposedFlight] = []
         count = self.primary_count.value()
         pf.append(
             ProposedFlight(
-                self.primary_combobox.currentData(),
+                primary,
                 count,
                 preferred_type=self.primary_type.currentData(),
             )
@@ -251,28 +250,18 @@ class QAutoCreateDialog(QDialog):
                         type, spinner.value(), preferred_type=ac_box.currentData()
                     )
                 )
-        with MultiEventTracer() as tracer:
-            with tracer.trace(f"Auto-plan package"):
-                pm = ProposedMission(self.package.target, pf, asap=True)
-                pff = PackageFulfiller(
-                    self.game.coalition_for(
-                        Player.BLUE if self.is_ownfor else Player.RED
-                    ),
-                    self.game.theater,
-                    self.game.db.flights,
-                    self.game.settings,
-                )
-                now = self.package_model.game_model.sim_controller.current_time_in_sim
-                package = pff.plan_mission(pm, 1, now, tracer, ignore_range=True)
-                if package:
-                    package.set_tot_asap(now)
-                    self.package = package
-                    self.package_model.package = package
-                else:
-                    QMessageBox.warning(
-                        QWidget(),
-                        "Unable to plan package",
-                        "Auto-create package failed due to insufficient aircraft and/or pilots.",
-                    )
-                    return
+        coalition = self.game.coalition_for(
+            Player.BLUE if self.is_ownfor else Player.RED
+        )
+        now = self.package_model.game_model.sim_controller.current_time_in_sim
+        package = plan_requested_package(coalition, self.package.target, pf, now)
+        if package is None:
+            QMessageBox.warning(
+                self,
+                "Unable to plan package",
+                "Auto-create package failed due to insufficient aircraft and/or pilots.",
+            )
+            return
+        self.package = package
+        self.package_model.package = package
         self.accept()

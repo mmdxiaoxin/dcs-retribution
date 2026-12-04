@@ -230,6 +230,13 @@ def parse_args() -> argparse.Namespace:
             pilot_update.add_argument("--status", choices=("active", "leave"))
             pilot_update.add_argument("--invalidate-export", action="store_true")
         if name == "packages":
+            automatic = group_actions.add_parser("auto-create")
+            automatic.add_argument("--work-dir", required=True, type=Path)
+            automatic.add_argument("--side", choices=("blue", "red"), default="blue")
+            automatic.add_argument("--target", required=True)
+            automatic.add_argument("--file", required=True, type=Path)
+            automatic.add_argument("--name")
+            automatic.add_argument("--invalidate-export", action="store_true")
             for action in ("create", "update", "cancel"):
                 package = group_actions.add_parser(action)
                 package.add_argument("--work-dir", required=True, type=Path)
@@ -427,6 +434,7 @@ def parse_args() -> argparse.Namespace:
     validate.add_argument("--work-dir", required=True, type=Path)
     target_catalog = plan_actions.add_parser("targets")
     target_catalog.add_argument("--work-dir", required=True, type=Path)
+    target_catalog.add_argument("--side", choices=("blue", "red"), default="blue")
     reschedule = plan_actions.add_parser("reschedule")
     reschedule.add_argument("--work-dir", required=True, type=Path)
     reschedule.add_argument("--invalidate-export", action="store_true")
@@ -910,6 +918,18 @@ def main() -> int:
                         lambda game: headless_map.edit_destination(game, args),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "packages" and args.action == "auto-create":
+                    flights = json.loads(args.file.read_text(encoding="utf-8-sig"))
+                    result = campaign.edit(
+                        lambda game: headless_flights.auto_create_package(
+                            game,
+                            Player[args.side.upper()],
+                            args.target,
+                            args.name,
+                            flights,
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command in ("packages", "flights") and args.action not in (
                     "list",
                     "show",
@@ -993,7 +1013,9 @@ def main() -> int:
                             }
                         elif args.command == "plan":
                             if args.action == "targets":
-                                result = headless_flights.target_catalog(game)
+                                result = headless_flights.target_catalog(
+                                    game, Player[args.side.upper()]
+                                )
                             else:
                                 result = headless_queries.validate_plan(game)
                         elif args.command == "flights":

@@ -7,8 +7,17 @@ from game import Game
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.starttype import StartType
+from game.commander.manualpackage import (
+    NO_CAS_SUPPORT,
+    PRIMARY_TASKS,
+    SUPPORT_TASKS,
+    plan_requested_package,
+)
+from game.commander.missionproposals import ProposedFlight
+from game.dcs.aircrafttype import AircraftType
 from game.squadrons.pilot import PilotStatus
 from game.theater import ControlPoint, FrontLine, OffMapSpawn
+from game.theater.player import Player
 from game.theater.theatergroundobject import TheaterGroundObject
 
 from .headless_management import blue_base, blue_squadron, roster_pilot
@@ -22,17 +31,26 @@ def targets(game: Game) -> Iterator[Target]:
     yield from game.theater.ground_objects
 
 
-def target_catalog(game: Game) -> dict:
-    return {
-        "turn": game.turn,
-        "targets": [
+def target_catalog(game: Game, side: Player = Player.BLUE) -> dict:
+    entries = []
+    for target in targets(game):
+        tasks = list(target.mission_types(side))
+        entries.append(
             {
                 "id": str(target.id),
                 "name": target.name,
-                "tasks": [task.value for task in target.mission_types(game.blue.player)],
+                "tasks": [task.value for task in tasks],
+                "automatic_package_tasks": [
+                    task.value for task in tasks if task in PRIMARY_TASKS
+                ],
             }
-            for target in targets(game)
-        ],
+        )
+    return {
+        "turn": game.turn,
+        "side": side.name.lower(),
+        "automatic_package_support": sorted(task.value for task in SUPPORT_TASKS),
+        "unavailable_for_cas": sorted(task.value for task in NO_CAS_SUPPORT),
+        "targets": entries,
     }
 
 
@@ -50,9 +68,9 @@ def blue_flight(game: Game, flight_id: str) -> Flight:
     raise ValueError(f"Unknown blue flight: {flight_id}. Use 'packages list'.")
 
 
-def package_details(game: Game, package: Package) -> dict:
+def package_details(game: Game, package: Package, side: Player = Player.BLUE) -> dict:
     return {
-        "index": game.blue.ato.packages.index(package),
+        "index": game.coalition_for(side).ato.packages.index(package),
         "name": package.custom_name,
         "target": package.target.name,
         "time_over_target": package.time_over_target.isoformat(),
@@ -77,15 +95,67 @@ def configure_package(
     return {"package": package_details(game, package)}
 
 
-def create_package(
-    game: Game, target_id: str, name: str | None, tot: datetime | None
-) -> dict:
+def target_for(game: Game, target_id: str) -> Target:
     target = next((item for item in targets(game) if str(item.id) == target_id), None)
     if target is None:
         raise ValueError(f"Unknown target: {target_id}. Use 'plan targets'.")
-    package = Package(target, game.db.flights)
+    return target
+
+
+def create_package(
+    game: Game, target_id: str, name: str | None, tot: datetime | None
+) -> dict:
+    package = Package(target_for(game, target_id), game.db.flights)
     game.blue.ato.add_package(package)
     return configure_package(game, package, name, tot, asap=tot is None)
+
+
+def auto_create_package(
+    game: Game, side: Player, target_id: str, name: str | None, rows: object
+) -> dict:
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Provide a JSON array of flights, starting with the primary flight.")
+    flights = []
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict) or not isinstance(row.get("task"), str):
+            raise ValueError(f"Flight {index} needs a task name and aircraft count.")
+        if row.keys() - {"task", "count", "aircraft"}:
+            raise ValueError(f"Flight {index} accepts only task, count and aircraft.")
+        count = row.get("count")
+        if type(count) is not int or not 1 <= count <= 4:
+            raise ValueError(f"Flight {index} must request between one and four aircraft.")
+        aircraft = row.get("aircraft")
+        if aircraft is not None and not isinstance(aircraft, str):
+            raise ValueError(f"Flight {index} aircraft must be an aircraft variant ID.")
+        try:
+            preferred = AircraftType.named(aircraft) if aircraft else None
+        except KeyError as exc:
+            raise ValueError(f"Unknown aircraft type: {aircraft}.") from exc
+        flights.append(
+            ProposedFlight(flight_task(row["task"]), count, preferred_type=preferred)
+        )
+    coalition = game.coalition_for(side)
+    package = plan_requested_package(
+        coalition, target_for(game, target_id), flights, game.conditions.start_time
+    )
+    if package is None:
+        raise ValueError("Automatic package planning could not allocate aircraft or pilots.")
+    package.custom_name = name or None
+    coalition.ato.add_package(package)
+    return {
+        "side": side.name.lower(),
+        "package": package_details(game, package, side),
+        "flights": [
+            {
+                "flight_id": str(flight.id),
+                "task": flight.flight_type.value,
+                "aircraft": flight.unit_type.variant_id,
+                "count": flight.count,
+                "player_slots": flight.client_count,
+            }
+            for flight in package.flights
+        ],
+    }
 
 
 def cancel_package(game: Game, index: int) -> dict:
