@@ -377,6 +377,7 @@ def parse_args() -> argparse.Namespace:
         "delete",
         "append-rtb",
         "append-preset",
+        "replan",
     ):
         waypoint = waypoint_actions.add_parser(action)
         waypoint.add_argument("--work-dir", required=True, type=Path)
@@ -397,6 +398,8 @@ def parse_args() -> argparse.Namespace:
         if action == "append-preset":
             waypoint.add_argument("--preset", required=True)
             waypoint.add_argument("--include-location", action="store_true")
+        if action == "replan":
+            waypoint.add_argument("--task", required=True)
     comms = commands.add_parser(
         "comms", help="Inspect and edit mission radio assignments."
     )

@@ -18,7 +18,7 @@ from .flightroster import FlightRoster
 from .flightstate import FlightState, Navigating, Uninitialized
 from .flightstate.killed import Killed
 from .flighttype import FlightType
-from .loadouts import Weapon
+from .loadouts import Loadout, Weapon
 from ..radio.CallsignContainer import CallsignContainer
 from ..radio.RadioFrequencyContainer import RadioFrequencyContainer
 from ..radio.TacanContainer import TacanContainer
@@ -274,6 +274,46 @@ class Flight(
         from .flightplans.flightplanbuildertypes import FlightPlanBuilderTypes
 
         self._flight_plan_builder = FlightPlanBuilderTypes.for_flight(self)(self)
+
+    def replanning_tasks(self) -> list[FlightType]:
+        if not self.state.cancelable:
+            return []
+        return [
+            task
+            for task in self.package.target.mission_types(self.coalition.player)
+            if self.squadron.capable_of(task)
+            and (self.cargo is None or task is self.flight_type)
+            and (
+                task is not FlightType.AIR_ASSAULT
+                or self.squadron.settings.plugins.get("ctld", False)
+            )
+        ]
+
+    def replan_task(self, task: FlightType, now: datetime) -> bool:
+        if task not in self.replanning_tasks():
+            raise ValueError(
+                f"{self} cannot be replanned as {task.value} for this objective."
+            )
+        previous = self.flight_type, self._flight_plan_builder
+        prior_waypoints, prior_tot = self.package.waypoints, self.package.time_over_target
+        try:
+            self.set_flight_type(task)
+            self.recreate_flight_plan()
+            members = [
+                member
+                for member in self.iter_members()
+                if not member.use_custom_loadout and not member.loadout.is_custom
+            ]
+            loadouts = [Loadout.default_for(self) for _ in members]
+            if self.package.auto_asap:
+                self.package.set_tot_asap(now)
+        except Exception:
+            self.flight_type, self._flight_plan_builder = previous
+            self.package.waypoints, self.package.time_over_target = prior_waypoints, prior_tot
+            raise
+        for member, loadout in zip(members, loadouts):
+            member.loadout = loadout
+        return bool(members)
 
     def return_pilots_and_aircraft(self) -> None:
         self.roster.clear()

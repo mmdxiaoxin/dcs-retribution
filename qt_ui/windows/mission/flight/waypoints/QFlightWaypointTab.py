@@ -24,9 +24,7 @@ from game.ato.flighttype import FlightType
 from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.routeops import is_bulk_altitude_editable
 from game.utils import feet
-from game.ato.loadouts import Loadout
-from game.ato.package import Package
-from game.theater import Player
+from qt_ui.models import PackageModel
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
     QFlightWaypointList,
 )
@@ -38,11 +36,11 @@ from qt_ui.windows.mission.flight.waypoints.QPredefinedWaypointSelectionWindow i
 class QFlightWaypointTab(QFrame):
     loadout_changed = Signal()
 
-    def __init__(self, game: Game, package: Package, flight: Flight):
+    def __init__(self, game: Game, package_model: PackageModel, flight: Flight):
         super(QFlightWaypointTab, self).__init__()
         self.game = game
-        self.coalition = game.coalition_for(player=Player.BLUE)
-        self.package = package
+        self.package_model = package_model
+        self.package = package_model.package
         self.flight = flight
 
         self.flight_waypoint_list: Optional[QFlightWaypointList] = None
@@ -86,13 +84,7 @@ class QFlightWaypointTab(QFrame):
         rlayout.addWidget(QLabel("<small>AI compatible</small>"))
 
         self.recreate_buttons.clear()
-        for task in self.package.target.mission_types(for_player=Player.BLUE):
-            if task == FlightType.AIR_ASSAULT and not self.game.settings.plugin_option(
-                "ctld"
-            ):
-                # Only add Air Assault if ctld plugin is enabled
-                continue
-
+        for task in self.flight.replanning_tasks():
             def make_closure(arg):
                 def closure():
                     return self.confirm_recreate(arg)
@@ -239,13 +231,12 @@ class QFlightWaypointTab(QFrame):
             QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
-        original_task = self.flight.flight_type
         if result == QMessageBox.StandardButton.Yes:
-            self.flight.set_flight_type(task)
+            controller = self.package_model.game_model.sim_controller
             try:
-                self.flight.recreate_flight_plan(dump_debug_info=True)
-            except PlanningError as ex:
-                self.flight.set_flight_type(original_task)
+                with controller.paused_sim():
+                    changed = self.flight.replan_task(task, controller.current_time_in_sim)
+            except (PlanningError, ValueError) as ex:
                 logging.exception("Could not recreate flight")
                 QMessageBox.critical(
                     self,
@@ -253,10 +244,9 @@ class QFlightWaypointTab(QFrame):
                     str(ex),
                     QMessageBox.StandardButton.Ok,
                 )
-            for member in self.flight.iter_members():
-                if not member.loadout.is_custom:
-                    member.loadout = Loadout.default_for(self.flight)
-                    self.loadout_changed.emit()
+                return
+            if changed:
+                self.loadout_changed.emit()
             self.flight_waypoint_list.update_list()
             self.on_change()
 

@@ -14,13 +14,14 @@ from game.ato.routeops import is_bulk_altitude_editable, move_waypoint
 from game.ato.waypoint_presets import select_preset_waypoints, waypoint_presets
 from game.utils import feet
 
-from .headless_flights import blue_flight
+from .headless_flights import blue_flight, flight_task
 
 
 def waypoint_list(flight: Flight) -> dict:
     return {
         "flight_id": str(flight.id),
         "custom_plan": flight.flight_plan.is_custom,
+        "replan_tasks": [task.value for task in flight.replanning_tasks()],
         "waypoints": [
             {
                 "index": index,
@@ -98,6 +99,8 @@ def edit_waypoints(game: Game, args: Namespace) -> dict:
     affected = [flight]
     if args.action == "insert-nav":
         insert_nav(flight, args.index)
+    elif args.action == "replan":
+        flight.replan_task(flight_task(args.task), game.conditions.start_time)
     elif args.action == "append-preset":
         waypoints = select_preset_waypoints(
             waypoint_presets(game), args.preset, args.include_location
@@ -139,7 +142,7 @@ def edit_waypoints(game: Game, args: Namespace) -> dict:
         else:
             delete_waypoint(flight, waypoint, args.custom)
 
-    if flight.package.auto_asap:
+    if flight.package.auto_asap and args.action != "replan":
         flight.package.set_tot_asap(game.conditions.start_time)
     return {
         **waypoint_list(flight),
