@@ -36,6 +36,8 @@ Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an
 
 Use `settings apply --work-dir DIR --file changes.json` to edit campaign options. For example, `{"automate_front_line_reinforcements": true, "default_start_type_client": "Warm"}` uses a GUI option key and a start-type choice. Edits create a new draft within the current turn. Once a mission has been exported, pass `--invalidate-export` to retire its mission ID and start a new draft, then run `export-mission` again. Retired exports and their snapshots stay on disk.
 
+Use `procure list --work-dir DIR --base BASE_ID` to get the available blue orders, prices and quantities. Use `procure buy` or `procure sell` with `--work-dir DIR --count N`, plus `--base BASE_ID --unit UNIT` for ground units or `--squadron SQUADRON_ID` for aircraft. Ground sales cancel pending orders, matching the GUI. Use `--invalidate-export` when making changes to a turn that already has an exported mission.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.

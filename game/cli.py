@@ -17,7 +17,7 @@ from game import Game, persistency
 from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
-from game.campaignloader import headless_queries
+from game.campaignloader import headless_management, headless_queries
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.headless import (
@@ -98,6 +98,20 @@ def parse_args() -> argparse.Namespace:
     settings_apply.add_argument("--work-dir", required=True, type=Path)
     settings_apply.add_argument("--file", required=True, type=Path)
     settings_apply.add_argument("--invalidate-export", action="store_true")
+    procurement = commands.add_parser("procure", help="Manage blue coalition orders.")
+    procurement_actions = procurement.add_subparsers(dest="action", required=True)
+    procure_list = procurement_actions.add_parser("list")
+    procure_list.add_argument("--work-dir", required=True, type=Path)
+    procure_list.add_argument("--base", required=True)
+    for action in ("buy", "sell"):
+        transaction = procurement_actions.add_parser(action)
+        transaction.add_argument("--work-dir", required=True, type=Path)
+        target = transaction.add_mutually_exclusive_group(required=True)
+        target.add_argument("--base")
+        target.add_argument("--squadron")
+        transaction.add_argument("--unit")
+        transaction.add_argument("--count", required=True, type=int)
+        transaction.add_argument("--invalidate-export", action="store_true")
     return parser.parse_args()
 
 
@@ -318,6 +332,18 @@ def main() -> int:
                         lambda game: apply_settings(game, values),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "procure" and args.action != "list":
+                    result = campaign.edit(
+                        lambda game: headless_management.procure(
+                            game,
+                            args.action,
+                            args.count,
+                            args.base,
+                            args.unit,
+                            args.squadron,
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -332,6 +358,10 @@ def main() -> int:
                                 "turn": game.turn,
                                 "settings": headless_queries.settings(game),
                             }
+                        elif args.command == "procure":
+                            result = headless_management.procurement_catalog(
+                                game, args.base
+                            )
                         else:
                             result = {
                                 "turn": game.turn,
