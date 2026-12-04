@@ -48,6 +48,8 @@ Use `map show --simulation --work-dir DIR` to read the paused simulation's clock
 
 Use `ground-objects show --work-dir DIR --object ID` for unit IDs, condition, and repair cost. Use `ground-objects configure` with `--heading DEGREES` or `--face-conflict` and optionally `--hidden` or `--no-hidden` for MFD visibility. Use `ground-objects repair --unit UNIT_ID` to repair a damaged blue unit, or `ground-objects disband` to sell a purchasable group. These commands take the same workspace and object ID as `show`.
 
+Use `ground-objects options --work-dir DIR --object ID` to find replacement groups and layouts. Use `ground-objects quote` with `--group NAME --layout NAME` to check slot choices and the net price. Add `--selection FILE.json` to override the defaults, for example `[{"slot":1,"count":2}]`. Rows can also name a `unit` from the quote. A count of zero disables an optional slot. Use `ground-objects replace` with the same arguments to buy the quoted layout.
+
 Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an existing local `.retribution` or `.liberation` save. Import only saves you trust. Use `export-save --work-dir DIR --save FILE.retribution` to write a copy of the current turn to a new file. Use `export-mission` after import to create a matching mission ID and snapshot for that turn.
 
 To edit a CLI campaign in the GUI, export a copy with `export-save`, open that copy in Retribution, and save your edits without advancing the turn. Then run:

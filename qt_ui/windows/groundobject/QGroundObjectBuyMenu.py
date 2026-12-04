@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -21,20 +22,16 @@ from dcs.unittype import UnitType
 
 from game import Game
 from game.armedforces.forcegroup import ForceGroup
-from game.data.groups import GroupRole, GroupTask
 from game.layout.layout import (
     LayoutException,
     TgoLayout,
     TgoLayoutUnitGroup,
 )
 from game.theater import TheaterGroundObject
-from game.theater.theatergroundobject import (
-    EwrGroundObject,
-    SamGroundObject,
-    VehicleGroupGroundObject,
-    ShipGroundObject,
-    MissileSiteGroundObject,
-    CoastalSiteGroundObject,
+from game.theater.groundobject_management import (
+    GroundObjectOrder,
+    replace_ground_object,
+    replacement_force_groups,
 )
 from qt_ui.uiconstants import EVENT_ICONS
 
@@ -225,25 +222,21 @@ class QGroundObjectTemplateLayout(QGroupBox):
             logging.error("Not enough money to buy the group")
             return
 
-        # Change the heading of the new group to head to the conflict
-        self.ground_object.heading = (
-            self.game.theater.heading_to_conflict_from(self.ground_object.position)
-            or self.ground_object.heading
+        orders = (
+            GroundObjectOrder(
+                name, group.layout, group.dcs_unit_type, group.amount, group.unit_price
+            )
+            for name, groups in self.layout_model.groups.items()
+            for group in groups
+            if group.enabled
         )
-        coalition = self.ground_object.coalition
-        coalition.budget -= self.cost if self.game.turn else 0
-        self.ground_object.groups = []
-        for group_name, groups in self.layout_model.groups.items():
-            for group in groups:
-                if group.enabled:
-                    self.layout_model.force_group.create_theater_group_for_tgo(
-                        self.ground_object,
-                        group.layout,
-                        f"{self.ground_object.name} ({group_name})",
-                        self.game,
-                        group.dcs_unit_type,  # Forced Type
-                        group.amount,  # Forced Amount
-                    )
+        try:
+            replace_ground_object(
+                self.game, self.ground_object, self.layout_model.force_group, orders
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cannot buy group", str(exc))
+            return
         self.close_dialog_signal.emit()
 
 
@@ -272,32 +265,7 @@ class QGroundObjectBuyMenu(QDialog):
         self.layout_selector = QComboBox()
         self.layout_selector.setMinimumWidth(250)
 
-        # Get the layouts and fill the combobox
-        tasks = []
-        if isinstance(ground_object, SamGroundObject):
-            role = GroupRole.AIR_DEFENSE
-        elif isinstance(ground_object, VehicleGroupGroundObject):
-            role = GroupRole.GROUND_FORCE
-        elif isinstance(ground_object, EwrGroundObject):
-            role = GroupRole.AIR_DEFENSE
-            tasks.append(GroupTask.EARLY_WARNING_RADAR)
-        elif isinstance(ground_object, ShipGroundObject):
-            role = GroupRole.NAVAL
-            tasks.append(GroupTask.NAVY)
-        elif isinstance(ground_object, MissileSiteGroundObject):
-            role = GroupRole.DEFENSES
-            tasks.append(GroupTask.MISSILE)
-        elif isinstance(ground_object, CoastalSiteGroundObject):
-            role = GroupRole.DEFENSES
-            tasks.append(GroupTask.COASTAL)
-        else:
-            raise NotImplementedError(f"Unhandled TGO type {ground_object.__class__}")
-
-        if not tasks:
-            tasks = role.tasks
-
-        coalition = ground_object.coalition
-        for group in coalition.armed_forces.groups_for_tasks(tasks):
+        for group in replacement_force_groups(ground_object):
             self.force_group_selector.addItem(group.name, userData=group)
         self.force_group_selector.setEnabled(self.force_group_selector.count() > 1)
         self.force_group_selector.adjustSize()

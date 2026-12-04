@@ -23,6 +23,7 @@ from game.theater.groundobject_management import (
     can_trade_ground_object,
     disband_ground_object,
     repair_ground_unit,
+    replacement_force_groups,
     update_ground_object,
 )
 from game.theater.theatergroundobject import (
@@ -288,6 +289,9 @@ class QGroundObjectMenu(QDialog):
         self.update_game()
 
     def buy_group(self) -> None:
+        if not replacement_force_groups(self.ground_object):
+            QMessageBox.warning(self, "Cannot buy group", "The faction has no compatible groups.")
+            return
         self.subwindow = QGroundObjectBuyMenu(
             self, self.ground_object, self.game, self.total_value
         )

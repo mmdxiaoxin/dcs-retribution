@@ -25,6 +25,7 @@ from game.campaignloader import (
     headless_diagnostics,
     headless_flights,
     headless_groundobjects,
+    headless_groundpurchase,
     headless_management,
     headless_map,
     headless_payload,
@@ -537,14 +538,26 @@ def parse_args() -> argparse.Namespace:
         "ground-objects", help="Inspect and edit theater ground objects."
     )
     ground_actions = ground_objects.add_subparsers(dest="action", required=True)
-    for action in ("show", "configure", "repair", "disband"):
+    for action in (
+        "show",
+        "configure",
+        "repair",
+        "disband",
+        "options",
+        "quote",
+        "replace",
+    ):
         ground = ground_actions.add_parser(action)
         ground.add_argument("--work-dir", required=True, type=Path)
         ground.add_argument("--object", required=True)
-        if action != "show":
+        if action in ("configure", "repair", "disband", "replace"):
             ground.add_argument("--invalidate-export", action="store_true")
         if action == "repair":
             ground.add_argument("--unit", type=int, required=True)
+        if action in ("quote", "replace"):
+            ground.add_argument("--group", required=True)
+            ground.add_argument("--layout", required=True)
+            ground.add_argument("--selection", type=Path)
         if action == "configure":
             ground.add_argument("--side", choices=("blue", "red"), default="blue")
             heading = ground.add_mutually_exclusive_group()
@@ -1053,7 +1066,18 @@ def main() -> int:
                         lambda game: headless_map.edit_destination(game, args),
                         invalidate_export=args.invalidate_export,
                     )
-                elif args.command == "ground-objects" and args.action != "show":
+                elif args.command == "ground-objects" and args.action == "replace":
+                    result = campaign.edit(
+                        lambda game: headless_groundpurchase.ground_purchase(
+                            game, args
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
+                elif args.command == "ground-objects" and args.action not in (
+                    "show",
+                    "quote",
+                    "options",
+                ):
                     result = campaign.edit(
                         lambda game: headless_groundobjects.edit_ground_object(
                             game, args
@@ -1174,12 +1198,17 @@ def main() -> int:
                         elif args.command == "frontlines":
                             result = headless_management.front_lines(game)
                         elif args.command == "ground-objects":
-                            target = headless_groundobjects.ground_object(
-                                game, args.object
-                            )
-                            result = headless_groundobjects.describe_ground_object(
-                                game, target
-                            )
+                            if args.action in ("quote", "options"):
+                                result = headless_groundpurchase.ground_purchase(
+                                    game, args
+                                )
+                            else:
+                                target = headless_groundobjects.ground_object(
+                                    game, args.object
+                                )
+                                result = headless_groundobjects.describe_ground_object(
+                                    game, target
+                                )
                         elif args.command == "map":
                             if args.action == "show":
                                 result = (
