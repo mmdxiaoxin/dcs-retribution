@@ -103,6 +103,8 @@ Use `export-mission --work-dir DIR --simulate-seconds N` to run the mission simu
 
 Use `simulation start --work-dir DIR` to initialize a paused simulation. Use `simulation step --work-dir DIR --seconds N` to advance it and pause again, and `simulation status --work-dir DIR` to inspect the saved clock and flight states. Use `--continue-past-stop` on a step to continue through a configured stop. `export-mission` uses the current paused state when it exists. Use `simulation reset` to return to the turn's original state. A campaign edit starts a new revision from the turn save. Use `--invalidate-export` when changing or resetting a simulation after exporting it.
 
+Use `simulation cancel-flight --work-dir DIR --flight FLIGHT_ID` or `simulation cancel-package --work-dir DIR --index N --side blue|red` with IDs or indexes from `simulation status`. Aircraft on the ground are released with their pilots. Airborne flights get a return-to-base route from their current position. The response reports the flights affected by each action.
+
 Use `skip-turn --work-dir DIR --expect-turn N` to advance without playing a mission. Supplying the current turn guards against accidentally skipping again on a retry. If the turn has an active export, use `--invalidate-export` to retire its mission ID before skipping.
 
 Use `doctor --work-dir DIR --dcs-install DCS_PATH --results path/to/state.json` to inspect the active mission ID, the DCS script configuration, and the available result. Supply whichever inputs are relevant. The DCS configuration check is read-only and cannot confirm which script a running simulator has loaded. A result marked `ready` belongs to the active export and has `mission_ended: true`.

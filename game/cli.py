@@ -46,7 +46,11 @@ from game.campaignloader.headless import (
     write_save,
 )
 from game.campaignloader.headless_settings import apply_settings, import_settings_preset
-from game.campaignloader.headless_simulation import advance_simulation
+from game.campaignloader.headless_simulation import (
+    advance_simulation,
+    cancel_simulated_flight,
+    cancel_simulated_package,
+)
 from game.factions import FACTIONS
 from game.ground_forces.combat_stance import CombatStance
 from game.settings.preset import write_preset
@@ -113,7 +117,14 @@ def parse_args() -> argparse.Namespace:
         "simulation", help="Run and inspect a paused pre-mission simulation."
     )
     simulation_actions = simulation.add_subparsers(dest="action", required=True)
-    for action in ("start", "step", "status", "reset"):
+    for action in (
+        "start",
+        "step",
+        "status",
+        "reset",
+        "cancel-flight",
+        "cancel-package",
+    ):
         sim = simulation_actions.add_parser(action)
         sim.add_argument("--work-dir", required=True, type=Path)
         if action != "status":
@@ -121,6 +132,11 @@ def parse_args() -> argparse.Namespace:
         if action == "step":
             sim.add_argument("--seconds", required=True, type=int)
             sim.add_argument("--continue-past-stop", action="store_true")
+        if action == "cancel-flight":
+            sim.add_argument("--flight", required=True)
+        if action == "cancel-package":
+            sim.add_argument("--side", choices=("blue", "red"), default="blue")
+            sim.add_argument("--index", required=True, type=int)
     pretense = commands.add_parser(
         "export-pretense", help="Export a standalone Pretense campaign mission."
     )
@@ -819,6 +835,18 @@ def campaign_notes(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict
 def campaign_simulation(campaign: HeadlessCampaign, args: argparse.Namespace) -> dict:
     if args.action == "status":
         return campaign.simulation_status()
+    if args.action == "cancel-flight":
+        return campaign.update_simulation(
+            lambda sim: cancel_simulated_flight(sim, args.flight),
+            invalidate_export=args.invalidate_export,
+        )
+    if args.action == "cancel-package":
+        return campaign.update_simulation(
+            lambda sim: cancel_simulated_package(
+                sim, Player[args.side.upper()], args.index
+            ),
+            invalidate_export=args.invalidate_export,
+        )
     if args.action != "step":
         return campaign.update_simulation(
             reset=args.action == "reset", invalidate_export=args.invalidate_export

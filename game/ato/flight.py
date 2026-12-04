@@ -309,8 +309,9 @@ class Flight(
     def abort(self) -> None:
         from .flightplans.rtb import RtbFlightPlan
 
-        self._flight_plan_builder = RtbFlightPlan.builder_type()(self)
-        plan = self._flight_plan_builder.get_or_build()
+        builder = RtbFlightPlan.builder_type()(self)
+        plan = builder.get_or_build()
+        self._flight_plan_builder = builder
 
         self.set_state(
             Navigating(

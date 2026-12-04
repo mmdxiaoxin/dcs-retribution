@@ -6,9 +6,11 @@ from pathlib import Path
 
 from game import Game, persistency
 from game.ato import Flight
+from game.ato.flightplans.rtb import RtbFlightPlan
 from game.ato.flightstate import InFlight
 from game.settings.settings import FastForwardStopCondition
 from game.sim import GameUpdateEvents, MissionSimulation
+from game.theater.player import Player
 
 SIMULATION_CHECKPOINT = "simulation.pkl"
 
@@ -39,11 +41,12 @@ def advance_simulation(
             break
 
 
-def flight_status(flight: Flight) -> dict:
+def flight_status(flight: Flight, package_index: int) -> dict:
     state = flight.state
     status = {
         "id": str(flight.id),
         "side": flight.coalition.player.name.lower(),
+        "package_index": package_index,
         "state": type(state).__name__,
         "in_flight": state.in_flight,
     }
@@ -52,6 +55,7 @@ def flight_status(flight: Flight) -> dict:
         status.update(
             waypoint_index=state.waypoint_index,
             position={"x": position.x, "y": position.y},
+            returning=isinstance(flight.flight_plan, RtbFlightPlan),
         )
     return status
 
@@ -67,8 +71,10 @@ def sim_status(simulation: MissionSimulation) -> dict:
         "reached_stop_condition": simulation.completed,
         "active_combats": len(simulation.aircraft_simulation.combats),
         "flights": [
-            flight_status(flight)
-            for flight in simulation.aircraft_simulation.iter_flights()
+            flight_status(flight, index)
+            for coalition in simulation.game.coalitions
+            for index, package in enumerate(coalition.ato.packages)
+            for flight in package.flights
         ],
     }
 
@@ -94,3 +100,51 @@ def load_simulation(path: Path) -> MissionSimulation:
         state.flight.set_state(state)
     random.setstate(random_state)
     return simulation
+
+
+def cancel_simulated_flight(simulation: MissionSimulation, flight_id: str) -> dict:
+    for flight in simulation.aircraft_simulation.iter_flights():
+        if str(flight.id) == flight_id:
+            return cancel_simulated_flights(simulation, [flight])
+    raise ValueError(
+        "Unknown simulated flight. Use 'simulation status' to list flights."
+    )
+
+
+def cancel_simulated_package(
+    simulation: MissionSimulation, side: Player, index: int
+) -> dict:
+    packages = simulation.game.coalition_for(side).ato.packages
+    if not 0 <= index < len(packages):
+        raise ValueError("Unknown simulated package index. Use 'simulation status'.")
+    return cancel_simulated_flights(simulation, list(packages[index].flights))
+
+
+def cancel_simulated_flights(
+    simulation: MissionSimulation, flights: list[Flight]
+) -> dict:
+    events = GameUpdateEvents()
+    canceled = []
+    returning = []
+    inactive = []
+    for flight in flights:
+        if flight.state.cancelable:
+            package = flight.package
+            package.remove_flight(flight)
+            if not package.flights:
+                flight.coalition.ato.remove_package(package)
+            events.delete_flight(flight)
+            canceled.append(str(flight.id))
+        elif flight.state.in_flight:
+            simulation.aircraft_simulation.abort_flight(flight, events)
+            returning.append(str(flight.id))
+        else:
+            inactive.append(str(flight.id))
+    for package in {flight.package for flight in flights}:
+        if (
+            package.flights
+            and package.auto_asap
+            and all(flight.state.cancelable for flight in package.flights)
+        ):
+            package.set_tot_asap(simulation.time)
+    return {"canceled": canceled, "returning": returning, "inactive": inactive}

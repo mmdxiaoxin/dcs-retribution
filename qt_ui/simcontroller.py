@@ -17,6 +17,7 @@ from game.sim.simspeedsetting import SimSpeedSetting
 
 if TYPE_CHECKING:
     from game import Game
+    from game.ato import Flight
     from game.debriefing import Debriefing
 
 
@@ -82,6 +83,9 @@ class SimController(QObject):
     def paused_sim(self) -> Iterator[None]:
         with self.game_loop.paused_sim():
             yield
+
+    def abort_flight(self, flight: Flight, events: GameUpdateEvents) -> None:
+        self.game_loop.sim.aircraft_simulation.abort_flight(flight, events)
 
     def run_to_first_contact(self) -> None:
         self.game_loop.run_to_first_contact()

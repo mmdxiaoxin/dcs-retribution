@@ -8,8 +8,10 @@ from datetime import datetime, timedelta
 from typing_extensions import TYPE_CHECKING
 
 from game.ato.flightstate import Uninitialized, Completed, InCombat
+from game.ato.flightplans.rtb import RtbFlightPlan
 from game.settings.settings import FastForwardStopCondition, CombatResolutionMethod
 from .combat import CombatInitiator, FrozenCombat
+from .combat.aircombat import AirCombat
 from .simulationresults import SimulationResults
 
 if TYPE_CHECKING:
@@ -76,7 +78,7 @@ class AircraftSimulation:
 
         # Find completed flights, removing them from the ATO and returning aircraft
         # and pilots back to the squadron.
-        for flight in self.iter_flights():
+        for flight in list(self.iter_flights()):
             if type(flight.state) == Completed:
                 flight.package.remove_flight(flight)
                 if len(flight.package.flights) == 0:
@@ -87,6 +89,27 @@ class AircraftSimulation:
             and self.combats
         ):
             events.complete_simulation()
+
+    def abort_flight(self, flight: Flight, events: GameUpdateEvents) -> None:
+        if not flight.state.in_flight:
+            raise ValueError(f"{flight} cannot abort because it is not airborne.")
+        if isinstance(flight.flight_plan, RtbFlightPlan):
+            return
+        combat = flight.state.combat if isinstance(flight.state, InCombat) else None
+        flight.abort()
+        events.update_flight(flight)
+        if combat is None:
+            return
+        if isinstance(combat, AirCombat) and combat.disengage(flight):
+            events.update_combat(combat)
+            return
+        for participant in combat.iter_flights():
+            state = participant.state
+            if isinstance(state, InCombat) and state.combat is combat:
+                participant.set_state(state.previous_state)
+                events.update_flight(participant)
+        self.combats.remove(combat)
+        events.end_combat(combat)
 
     def set_initial_flight_states(self) -> None:
         now = self.game.conditions.start_time

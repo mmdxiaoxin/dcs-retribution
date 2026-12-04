@@ -176,9 +176,10 @@ class PackageModel(QAbstractListModel):
             if flight.state.cancelable:
                 self.delete_flight(flight)
                 EventStream.put_nowait(GameUpdateEvents().delete_flight(flight))
-            else:
-                flight.abort()
-                EventStream.put_nowait(GameUpdateEvents().update_flight(flight))
+            elif flight.state.in_flight:
+                events = GameUpdateEvents()
+                self.game_model.sim_controller.abort_flight(flight, events)
+                EventStream.put_nowait(events)
 
     def delete_flight(self, flight: Flight) -> None:
         """Removes the given flight from the package."""
@@ -294,13 +295,12 @@ class AtoModel(QAbstractListModel):
                     return
 
                 package_model = self.find_matching_package_model(package)
-                for flight in package.flights:
+                for flight in list(package.flights):
                     if flight.state.cancelable:
                         package_model.delete_flight(flight)
                         events.delete_flight(flight)
-                    else:
-                        flight.abort()
-                        events.update_flight(flight)
+                    elif flight.state.in_flight:
+                        self.game_model.sim_controller.abort_flight(flight, events)
 
     def _delete_package(self, package: Package) -> None:
         """Removes the given package from the ATO."""

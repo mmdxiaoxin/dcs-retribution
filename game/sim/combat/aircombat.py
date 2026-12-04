@@ -21,11 +21,24 @@ if TYPE_CHECKING:
 class AirCombat(JoinableCombat):
     def __init__(self, freeze_duration: timedelta, flights: list[Flight]) -> None:
         super().__init__(freeze_duration, flights)
+        self.update_footprint()
+
+    def update_footprint(self) -> None:
         footprints = []
         for flight in self.flights:
-            if (region := flight.state.a2a_commit_region()) is not None:
+            state = flight.state
+            if isinstance(state, InCombat):
+                state = state.previous_state
+            if (region := state.a2a_commit_region()) is not None:
                 footprints.append(region)
         self.footprint = unary_union(footprints)
+
+    def disengage(self, flight: Flight) -> bool:
+        self.flights.remove(flight)
+        if len({remaining.coalition.player for remaining in self.flights}) < 2:
+            return False
+        self.update_footprint()
+        return True
 
     def joinable_by(self, flight: Flight) -> bool:
         if not flight.state.will_join_air_combat:
