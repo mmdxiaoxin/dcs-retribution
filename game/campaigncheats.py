@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 from game.sim.missionresultsprocessor import MissionResultsProcessor
 
+MONEY_CHEAT_AMOUNTS = (25, 50, 100, 200, 500, 1000, -25, -50, -100, -200)
+
 if TYPE_CHECKING:
     from game import Game
     from game.sim import GameUpdateEvents

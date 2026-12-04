@@ -18,6 +18,7 @@ from game.ato import Flight, FlightType, Package
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.flightplans.waypointbuilder import WaypointBuilder
 from game.ato.starttype import StartType
+from game.campaigncheats import MONEY_CHEAT_AMOUNTS
 from game.campaignloader import (
     headless_aircraft_options,
     headless_airwing,
@@ -206,10 +207,17 @@ def parse_args() -> argparse.Namespace:
     status = commands.add_parser("status", help="Show the current campaign and turn.")
     status.add_argument("--work-dir", required=True, type=Path)
     finance = commands.add_parser(
-        "finances", help="Show the balance and income breakdown."
+        "finances", help="Show or adjust the campaign balance."
     )
     finance.add_argument("--work-dir", required=True, type=Path)
     finance.add_argument("--side", choices=("blue", "red"), default="blue")
+    finance.add_argument(
+        "--cheat-budget",
+        type=int,
+        choices=MONEY_CHEAT_AMOUNTS,
+        help="Adjust the blue budget in millions.",
+    )
+    finance.add_argument("--invalidate-export", action="store_true")
     stats = commands.add_parser("stats", help="Show the recorded force counts by turn.")
     stats.add_argument("--work-dir", required=True, type=Path)
     messages = commands.add_parser(
@@ -662,6 +670,11 @@ def faction_preset(args: argparse.Namespace) -> dict[str, object]:
         return {"name": faction.name, "file": str(file)}
 
 
+def adjust_blue_budget(game: Game, amount: int) -> dict:
+    game.adjust_budget(amount, Player.BLUE)
+    return headless_queries.finances(game, Player.BLUE)
+
+
 def add_blue_player_flights(game: Game, remaining: int) -> list[Package]:
     packages = []
     for squadron in game.blue.air_wing.iter_squadrons():
@@ -993,6 +1006,13 @@ def main() -> int:
                     result = air_wing_preset(campaign, args)
                 elif args.command == "notes":
                     result = campaign_notes(campaign, args)
+                elif args.command == "finances" and args.cheat_budget is not None:
+                    if args.side != "blue":
+                        raise ValueError("The budget cheat applies to the blue side.")
+                    result = campaign.edit(
+                        lambda game: adjust_blue_budget(game, args.cheat_budget),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "simulation":
                     result = campaign_simulation(campaign, args)
                 elif args.command == "export-mission":

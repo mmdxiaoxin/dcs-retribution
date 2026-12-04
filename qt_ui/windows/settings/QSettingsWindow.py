@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 import qt_ui.uiconstants as CONST
+from game.campaigncheats import MONEY_CHEAT_AMOUNTS
 from game.game import Game
 from game.persistency import settings_dir
 from game.server import EventStream
@@ -41,6 +42,7 @@ from game.settings import (
 from game.settings.ISettingsContainer import SettingsContainer
 from game.settings.preset import read_preset, write_preset
 from game.sim import GameUpdateEvents
+from game.theater.player import Player
 from pydcs_extensions import BanditClouds
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.spinsliders import FloatSpinSlider, TimeInputs
@@ -474,8 +476,7 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
         self.moneyCheatBoxLayout = QGridLayout()
         self.moneyCheatBox.setLayout(self.moneyCheatBoxLayout)
 
-        cheats_amounts = [25, 50, 100, 200, 500, 1000, -25, -50, -100, -200]
-        for i, amount in enumerate(cheats_amounts):
+        for i, amount in enumerate(MONEY_CHEAT_AMOUNTS):
             if amount > 0:
                 btn = QPushButton("Cheat +" + str(amount) + "M")
                 btn.setProperty("style", "btn-success")
@@ -483,7 +484,7 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
                 btn = QPushButton("Cheat " + str(amount) + "M")
                 btn.setProperty("style", "btn-danger")
             btn.clicked.connect(self.cheatLambda(amount))
-            self.moneyCheatBoxLayout.addWidget(btn, i / 2, i % 2)
+            self.moneyCheatBoxLayout.addWidget(btn, i // 2, i % 2)
         self.cheatLayout.addWidget(self.moneyCheatBox, stretch=1)
 
     def cheatLambda(self, amount):
@@ -491,7 +492,7 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
 
     def cheatMoney(self, amount):
         logging.info("CHEATING FOR AMOUNT : " + str(amount) + "M")
-        self.game.blue.budget += amount
+        self.game.adjust_budget(amount, Player.BLUE)
         GameUpdateSignal.get_instance().updateGame(self.game)
 
     def applySettings(self):
