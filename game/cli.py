@@ -556,6 +556,12 @@ def parse_args() -> argparse.Namespace:
             aircraft.add_argument("--fuel-kg", type=int)
             aircraft.add_argument("--livery")
             aircraft.add_argument("--livery-set", action=argparse.BooleanOptionalAction)
+            aircraft.add_argument(
+                "--same-loadout", action=argparse.BooleanOptionalAction
+            )
+            aircraft.add_argument(
+                "--same-livery", action=argparse.BooleanOptionalAction
+            )
             aircraft.add_argument("--invalidate-export", action="store_true")
     for action in ("properties", "pylon-settings"):
         options = payload_actions.add_parser(action)

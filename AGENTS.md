@@ -122,6 +122,8 @@ Use `comms show/set --work-dir DIR --base BASE_ID` for friendly bases with confi
 
 Use `payload show --work-dir DIR --flight FLIGHT_ID` to inspect fuel and each aircraft's preset, stores, and livery. `payload options` lists game presets and compatible store IDs for each pylon. With `payload set`, use `--preset NAME|default|empty`, `--pylons-file FILE.json`, or `--livery NAME|auto` and optionally `--slot N` for one aircraft. The pylon file maps a station number to a listed store ID or `null` to remove the store. `--livery-set` and `--no-livery-set` control use of the squadron set. Specify fuel for the entire flight with `--fuel-kg N`.
 
+With `payload set`, use `--same-loadout` and `--same-livery` to copy the lead aircraft's loadout or livery settings across the flight. Use `--no-same-loadout` and `--no-same-livery` to enable independent edits while retaining current values. The sharing switches can be set on their own. Apply changes to shared equipment flight-wide. Using `--slot N` to edit a loadout or livery on one aircraft switches that setting to independent.
+
 `payload properties` lists a flight seat's aircraft properties. Add `--file FILE.json` to apply a map of property IDs to values, using `null` to clear an override. `payload pylon-settings --pylon N` lists options for the currently selected store on that station. Add `--file FILE.json` to edit settings, or use `--reset` to restore the store defaults. Both commands use `--flight FLIGHT_ID --work-dir DIR` and default to `--slot 1`.
 
 ## Settling results and exporting the next turn

@@ -89,18 +89,20 @@ class FlightMembers(IFlightRoster):
     def use_same_loadout_for_all_members(self) -> None:
         if not self.members:
             return
-        loadout = self.members[0].loadout
+        lead = self.members[0]
         for member in self.members[1:]:
             # Do not clone the loadout, we want any changes in the UI to be mirrored
             # across all flight members.
-            member.loadout = loadout
+            member.loadout = lead.loadout
+            member.use_custom_loadout = lead.use_custom_loadout
 
     def use_same_livery_for_all_members(self) -> None:
         if not self.members:
             return
-        livery = self.members[0].livery
+        lead = self.members[0]
         for member in self.members[1:]:
-            member.livery = livery
+            member.livery = lead.livery
+            member.use_livery_set = lead.use_livery_set
 
     def use_distinct_loadouts_for_each_member(self) -> None:
         for member in self.members:

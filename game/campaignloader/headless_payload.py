@@ -72,7 +72,9 @@ def select_loadout(flight: Flight, preset: str) -> Loadout:
         return Loadout.default_for(flight)
     if preset == "empty":
         return Loadout.empty_loadout()
-    matches = [loadout for loadout in Loadout.iter_for(flight) if loadout.name == preset]
+    matches = [
+        loadout for loadout in Loadout.iter_for(flight) if loadout.name == preset
+    ]
     if len(matches) != 1:
         raise ValueError(f"Unknown or ambiguous loadout preset: {preset}.")
     return matches[0]
@@ -96,30 +98,43 @@ def edit_pylons(game: Game, flight: Flight, loadout: Loadout, edits: dict) -> Lo
         )
         store = next((item for item in candidates if item.clsid == clsid), None)
         if store is None:
-            raise ValueError(f"The selected DCS store is unavailable for pylon {number}.")
+            raise ValueError(
+                f"The selected DCS store is unavailable for pylon {number}."
+            )
         loadout.pylons[pylon.number] = store
     return loadout
 
 
 def set_payload(game: Game, args: Namespace) -> dict:
     flight = blue_flight(game, args.flight)
-    if all(
-        value is None
-        for value in (args.preset, args.pylons_file, args.livery, args.fuel_kg, args.livery_set)
+    edit_loadout = args.preset is not None or args.pylons_file is not None
+    edit_livery = args.livery is not None or args.livery_set is not None
+    if not (edit_loadout or edit_livery) and all(
+        value is None for value in (args.fuel_kg, args.same_loadout, args.same_livery)
     ):
-        raise ValueError("Provide a loadout, livery, or fuel change.")
+        raise ValueError("Provide a loadout, livery, fuel, or sharing change.")
     members = list(flight.iter_members())
     if args.slot is not None:
         if not 1 <= args.slot <= len(members):
             raise ValueError(f"Choose a flight seat from 1 to {len(members)}.")
         members = [members[args.slot - 1]]
+        if (edit_loadout and args.same_loadout) or (edit_livery and args.same_livery):
+            raise ValueError(
+                "Use a flight-wide edit to change a shared loadout or livery."
+            )
+    if args.same_loadout is not None:
+        flight.set_same_loadout(args.same_loadout)
+    if args.same_livery is not None:
+        flight.set_same_livery(args.same_livery)
     if args.fuel_kg is not None:
         if args.slot is not None:
-            raise ValueError("Internal fuel is set for the whole flight, without --slot.")
+            raise ValueError(
+                "Internal fuel is set for the whole flight, without --slot."
+            )
         if not 0 <= args.fuel_kg <= flight.unit_type.max_fuel:
             raise ValueError("Internal fuel is outside the aircraft's range.")
         flight.fuel = args.fuel_kg
-    if args.preset is not None or args.pylons_file is not None:
+    if edit_loadout:
         edits = None
         if args.pylons_file is not None:
             edits = json.loads(args.pylons_file.read_text(encoding="utf-8-sig"))
@@ -127,9 +142,11 @@ def set_payload(game: Game, args: Namespace) -> dict:
                 raise ValueError(
                     "Pylon edits must be a nonempty object of pylon numbers and store IDs."
                 )
-        preset = select_loadout(flight, args.preset) if args.preset is not None else None
-        if args.slot is not None:
-            flight.use_same_loadout_for_all_members = False
+        preset = (
+            select_loadout(flight, args.preset) if args.preset is not None else None
+        )
+        if args.slot is not None and flight.use_same_loadout_for_all_members:
+            flight.set_same_loadout(False)
         for member in members:
             loadout = (preset if preset is not None else member.loadout).clone()
             if edits is not None:
@@ -138,9 +155,9 @@ def set_payload(game: Game, args: Namespace) -> dict:
             member.use_custom_loadout = loadout.is_custom
         if flight.use_same_loadout_for_all_members:
             flight.roster.use_same_loadout_for_all_members()
-    if args.livery is not None or args.livery_set is not None:
+    if edit_livery:
         if args.slot is not None:
-            flight.use_same_livery_for_all_members = False
+            flight.set_same_livery(False)
         for member in members:
             if args.livery is not None:
                 member.livery = None if args.livery == "auto" else args.livery

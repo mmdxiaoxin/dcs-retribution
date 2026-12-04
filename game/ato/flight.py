@@ -179,9 +179,22 @@ class Flight(
         state["state"] = Uninitialized(self, settings)
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
+        state.setdefault("use_same_livery_for_all_members", True)
         self.__dict__.update(state)
         if isinstance(self.roster, FlightRoster):
             self.roster = FlightMembers.from_roster(self, self.roster)
+
+    def set_same_loadout(self, enabled: bool) -> None:
+        self.use_same_loadout_for_all_members = enabled
+        if enabled:
+            self.roster.use_same_loadout_for_all_members()
+        else:
+            self.roster.use_distinct_loadouts_for_each_member()
+
+    def set_same_livery(self, enabled: bool) -> None:
+        self.use_same_livery_for_all_members = enabled
+        if enabled:
+            self.roster.use_same_livery_for_all_members()
 
     @property
     def blue(self) -> Player:

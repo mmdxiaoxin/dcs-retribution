@@ -16,8 +16,12 @@ from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
+from qt_ui.blocksignals import block_signals
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
-from qt_ui.widgets.combos.QSquadronLiverySelector import SquadronLiverySelector
+from qt_ui.widgets.combos.QSquadronLiverySelector import (
+    LIVERY_SET_TEXT,
+    SquadronLiverySelector,
+)
 from .QLoadoutEditor import QLoadoutEditor
 from .ownlasercodeinfo import OwnLaserCodeInfo
 from .propertyeditor import PropertyEditor
@@ -227,28 +231,27 @@ class QFlightPayloadTab(QFrame):
     def rebind_to_selected_member(self) -> None:
         member = self.member_selector.selected_member
         self.property_editor.set_flight_member(member)
-        self.loadout_selector.setCurrentText(member.loadout.name)
-        self.loadout_selector.setDisabled(member.loadout.is_custom)
-        self.livery_selector.setCurrentIndex(
-            self.livery_selector.findData(member.livery)
+        with block_signals(self.loadout_selector):
+            self.loadout_selector.setCurrentText(member.loadout.name)
+        livery_index = (
+            self.livery_selector.findText(LIVERY_SET_TEXT)
+            if member.livery is None
+            and member.use_livery_set
+            and self.flight.squadron.livery_set
+            else self.livery_selector.findData(member.livery)
         )
+        with block_signals(self.livery_selector):
+            self.livery_selector.setCurrentIndex(livery_index)
         self.payload_editor.set_flight_member(member)
         self.weapon_laser_code_selector.set_flight_member(member)
         self.own_laser_code_info.set_flight_member(member)
-        if self.member_selector.value() != 1:
-            self.loadout_selector.setDisabled(
-                self.flight.use_same_loadout_for_all_members
-            )
-            self.payload_editor.setDisabled(
-                self.flight.use_same_loadout_for_all_members
-            )
-            self.livery_selector.setDisabled(
-                self.flight.use_same_livery_for_all_members
-            )
-        else:
-            self.loadout_selector.setEnabled(True)
-            self.payload_editor.setEnabled(True)
-            self.livery_selector.setEnabled(True)
+        is_wingman = self.member_selector.value() != 1
+        shared_loadout = is_wingman and self.flight.use_same_loadout_for_all_members
+        self.loadout_selector.setDisabled(shared_loadout or member.use_custom_loadout)
+        self.payload_editor.setDisabled(shared_loadout)
+        self.livery_selector.setDisabled(
+            is_wingman and self.flight.use_same_livery_for_all_members
+        )
 
     def loadout_at(self, index: int) -> Loadout:
         loadout = self.loadout_selector.itemData(index)
@@ -287,25 +290,12 @@ class QFlightPayloadTab(QFrame):
         self.loadout_selector.setCurrentIndex(self.loadout_selector.count() - 1)
 
     def on_same_loadout_toggled(self, checked: bool) -> None:
-        self.flight.use_same_loadout_for_all_members = checked
-        if self.member_selector.value():
-            self.loadout_selector.setDisabled(checked)
-            self.payload_editor.setDisabled(checked)
-        if checked:
-            self.flight.roster.use_same_loadout_for_all_members()
-            if self.member_selector.value():
-                self.rebind_to_selected_member()
-        else:
-            self.flight.roster.use_distinct_loadouts_for_each_member()
+        self.flight.set_same_loadout(checked)
+        self.rebind_to_selected_member()
 
     def on_same_livery_toggled(self, checked: bool) -> None:
-        self.flight.use_same_livery_for_all_members = checked
-        if self.member_selector.value():
-            self.livery_selector.setDisabled(checked)
-        if checked:
-            self.flight.roster.use_same_livery_for_all_members()
-            if self.member_selector.value():
-                self.rebind_to_selected_member()
+        self.flight.set_same_livery(checked)
+        self.rebind_to_selected_member()
 
     def on_livery_change(self) -> None:
         livery = self.livery_selector.currentData()

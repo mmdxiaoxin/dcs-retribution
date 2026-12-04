@@ -64,3 +64,25 @@ def test_clear_releases_assigned_tgp_codes() -> None:
     members.flight.squadron = _StubSquadron()  # type: ignore[assignment]
     members.clear()
     assert registry.released == [1647]
+
+
+def test_sharing_payload_copies_lead_flags_and_can_detach_loadouts() -> None:
+    roster = _make_members(None, None)
+    lead, wingman = roster.members
+    lead.loadout = lead.loadout.derive_custom("Lead")
+    lead.use_custom_loadout = True
+    lead.livery = "Lead"
+    lead.use_livery_set = False
+
+    roster.use_same_loadout_for_all_members()
+    roster.use_same_livery_for_all_members()
+
+    assert wingman.loadout is lead.loadout
+    assert wingman.use_custom_loadout
+    assert wingman.livery == "Lead"
+    assert not wingman.use_livery_set
+
+    roster.use_distinct_loadouts_for_each_member()
+
+    assert wingman.loadout is not lead.loadout
+    assert wingman.loadout.name == lead.loadout.name
