@@ -3,7 +3,7 @@
 import json
 import pickle
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -122,19 +122,67 @@ class HeadlessCampaign:
             return turn
         return turn / "export"
 
+    def current_turn(self, settled: list[Path]) -> Path:
+        return settled[-1] if settled else self.initial_turn
+
+    def current_revision(self, turn: Path) -> Path:
+        revisions = [
+            save.parent
+            for save in (turn / "drafts").glob("*/campaign.retribution")
+            if save.parent.name.isdecimal()
+        ]
+        return max(revisions, key=lambda path: int(path.name), default=turn)
+
+    def load_save(self, directory: Path) -> Game:
+        save = directory / "campaign.retribution"
+        game = persistency.load_game(str(save))
+        if game is None:
+            raise RuntimeError(f"Could not load the current campaign save: {save}")
+        return game
+
     @contextmanager
     def inspect(self) -> Iterator[tuple[Game, Path, dict | None]]:
         with self.lock, TemporaryDirectory(prefix="retribution-inspect-") as profile:
             prepare_profile(Path(profile))
-            turns = self.settled_turns()
-            current_turn = turns[-1] if turns else self.initial_turn
-            export = self.export_directory(current_turn)
-            save = current_turn / "campaign.retribution"
-            game = persistency.load_game(str(save))
-            if game is None:
-                raise RuntimeError(f"Could not load the current campaign save: {save}")
+            revision = self.current_revision(self.current_turn(self.settled_turns()))
+            export = self.export_directory(revision)
             mission = read_export(export) if (export / "mission.json").is_file() else None
-            yield game, save, mission
+            yield self.load_save(revision), revision / "campaign.retribution", mission
+
+    def edit(
+        self, change: Callable[[Game], dict], *, invalidate_export: bool = False
+    ) -> dict:
+        with (
+            self.lock,
+            TemporaryDirectory(prefix=".edit-", dir=self.directory) as staging,
+        ):
+            turn = self.current_turn(self.settled_turns())
+            revision = self.current_revision(turn)
+            exported = (self.export_directory(revision) / "mission.json").is_file()
+            if exported and not invalidate_export:
+                raise ValueError(
+                    "The current mission is already exported. Use --invalidate-export "
+                    "to edit this turn and retire that mission ID."
+                )
+
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            game = self.load_save(revision)
+            result = change(game)
+            next_revision = 1 if revision == turn else int(revision.name) + 1
+            drafts = turn / "drafts"
+            destination = drafts / str(next_revision)
+            artifacts = staging_dir / "draft"
+            artifacts.mkdir()
+            write_save(game, artifacts / "campaign.retribution")
+            drafts.mkdir(exist_ok=True)
+            artifacts.rename(destination)
+        return {
+            **result,
+            "turn": game.turn,
+            "revision": next_revision,
+            "save": str(destination / "campaign.retribution"),
+        }
 
     def export_save(self, destination: Path) -> dict:
         destination = destination.resolve()
@@ -153,18 +201,15 @@ class HeadlessCampaign:
 
     def export_mission(self) -> dict:
         with self.lock:
-            turns = self.settled_turns()
-            current_turn = turns[-1] if turns else self.initial_turn
-            export = self.export_directory(current_turn)
+            revision = self.current_revision(self.current_turn(self.settled_turns()))
+            export = self.export_directory(revision)
             if export.exists():
                 return read_export(export)
 
             with TemporaryDirectory(prefix=".export-", dir=self.directory) as staging:
                 staging_dir = Path(staging)
                 prepare_profile(staging_dir / "profile")
-                game = persistency.load_game(str(current_turn / "campaign.retribution"))
-                if game is None:
-                    raise RuntimeError("Could not load the current campaign save")
+                game = self.load_save(revision)
                 artifacts = staging_dir / "export"
                 artifacts.mkdir()
                 write_export(game, artifacts, f"turn-{game.turn}.miz")
@@ -190,7 +235,8 @@ class HeadlessCampaign:
                 if receipt["mission_id"] == mission_id:
                     raise ValueError(f"Results for mission {mission_id} were already applied.")
 
-            export = self.export_directory(turns[-1] if turns else self.initial_turn)
+            revision = self.current_revision(self.current_turn(turns))
+            export = self.export_directory(revision)
             if not export.is_dir():
                 raise ValueError(
                     "Run export-mission for the current turn before applying results."

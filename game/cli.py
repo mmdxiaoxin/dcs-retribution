@@ -27,6 +27,7 @@ from game.campaignloader.headless import (
     write_export,
     write_save,
 )
+from game.campaignloader.headless_settings import apply_settings
 from game.factions import FACTIONS
 from game.settings import Settings
 from game.theater import OffMapSpawn
@@ -90,8 +91,13 @@ def parse_args() -> argparse.Namespace:
             sides += ("neutral",)
         listing.add_argument("--side", choices=sides, default="all")
     settings = commands.add_parser("settings", help="Inspect campaign settings.")
-    show = settings.add_subparsers(dest="action", required=True).add_parser("show")
+    actions = settings.add_subparsers(dest="action", required=True)
+    show = actions.add_parser("show")
     show.add_argument("--work-dir", required=True, type=Path)
+    settings_apply = actions.add_parser("apply", help="Apply settings from a JSON file.")
+    settings_apply.add_argument("--work-dir", required=True, type=Path)
+    settings_apply.add_argument("--file", required=True, type=Path)
+    settings_apply.add_argument("--invalidate-export", action="store_true")
     return parser.parse_args()
 
 
@@ -306,6 +312,12 @@ def main() -> int:
                     result = campaign.export_mission()
                 elif args.command == "apply-results":
                     result = campaign.apply_results(args.results)
+                elif args.command == "settings" and args.action == "apply":
+                    values = json.loads(args.file.read_text(encoding="utf-8-sig"))
+                    result = campaign.edit(
+                        lambda game: apply_settings(game, values),
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
