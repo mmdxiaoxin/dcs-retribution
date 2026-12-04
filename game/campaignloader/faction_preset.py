@@ -2,8 +2,38 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+from game import Game
 from game.armedforces.forcegroup import ForceGroup
+from game.data.doctrine import ALL_DOCTRINES
 from game.factions import FACTIONS, Faction, FactionLoader
+from game.theater.player import Player
+
+
+def show_campaign_faction(game: Game, side: Player) -> dict:
+    return {
+        "turn": game.turn,
+        "side": side.name.lower(),
+        "faction": game.coalition_for(side).faction.to_dict(),
+        "doctrine_options": [doctrine.name for doctrine in ALL_DOCTRINES],
+    }
+
+
+def edit_campaign_faction(
+    game: Game, side: Player, doctrine: str | None, has_jtac: bool | None
+) -> dict:
+    if doctrine is None and has_jtac is None:
+        raise ValueError("Specify --doctrine, --jtac or --no-jtac.")
+    faction = game.coalition_for(side).faction
+    if doctrine is not None:
+        matching = next(
+            (option for option in ALL_DOCTRINES if option.name == doctrine), None
+        )
+        if matching is None:
+            raise ValueError(f"Unknown doctrine {doctrine!r}.")
+        faction.doctrine = matching
+    if has_jtac is not None:
+        faction.has_jtac = has_jtac
+    return show_campaign_faction(game, side)
 
 
 def resolve_faction(

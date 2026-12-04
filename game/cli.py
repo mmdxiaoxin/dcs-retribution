@@ -43,7 +43,12 @@ from game.campaignloader.airwing_preset import (
 from game.campaignloader.campaign import Campaign
 from game.campaignloader.campaignairwingconfig import DEFAULT_SQUADRON_SIZE
 from game.campaignloader.creation import create_campaign_game
-from game.campaignloader.faction_preset import edit_faction, resolve_faction
+from game.campaignloader.faction_preset import (
+    edit_campaign_faction,
+    edit_faction,
+    resolve_faction,
+    show_campaign_faction,
+)
 from game.campaignloader.headless_generation import campaign_options
 from game.campaignloader.headless import (
     HeadlessCampaign,
@@ -73,7 +78,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("catalog", help="List bundled campaigns and faction names.")
-    factions = commands.add_parser("factions", help="Inspect and save faction presets.")
+    factions = commands.add_parser(
+        "factions", help="Inspect and edit campaign factions and presets."
+    )
     faction_actions = factions.add_subparsers(dest="action", required=True)
     for action in ("show", "export"):
         faction = faction_actions.add_parser(action)
@@ -95,6 +102,14 @@ def parse_args() -> argparse.Namespace:
             faction.add_argument(
                 "--file", type=Path, required=True, help="Output JSON."
             )
+    for action in ("campaign-show", "campaign-edit"):
+        faction = faction_actions.add_parser(action)
+        faction.add_argument("--work-dir", required=True, type=Path)
+        faction.add_argument("--side", choices=("blue", "red"), default="blue")
+        if action == "campaign-edit":
+            faction.add_argument("--doctrine", help="Doctrine name from campaign-show.")
+            faction.add_argument("--jtac", action=argparse.BooleanOptionalAction)
+            faction.add_argument("--invalidate-export", action="store_true")
     generate = commands.add_parser(
         "generate", help="Create a save and first-turn .miz."
     )
@@ -1050,7 +1065,7 @@ def main() -> int:
             load_mods()
             if args.command == "catalog":
                 result = catalog()
-            elif args.command == "factions":
+            elif args.command == "factions" and args.action in ("show", "export"):
                 result = faction_preset(args)
             elif args.command == "generate":
                 result = generate(args)
@@ -1068,6 +1083,13 @@ def main() -> int:
                     )
                 elif args.command == "air-wing":
                     result = air_wing_preset(campaign, args)
+                elif args.command == "factions" and args.action == "campaign-edit":
+                    result = campaign.edit(
+                        lambda game: edit_campaign_faction(
+                            game, Player[args.side.upper()], args.doctrine, args.jtac
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "layouts" and args.action == "import":
                     result = campaign.edit(
                         lambda game: headless_layouts.import_layouts(
@@ -1335,6 +1357,10 @@ def main() -> int:
                             )
                         elif args.command == "layouts":
                             result = headless_layouts.list_layouts(game)
+                        elif args.command == "factions":
+                            result = show_campaign_faction(
+                                game, Player[args.side.upper()]
+                            )
                         elif args.command == "force-groups":
                             result = headless_forcegroups.list_force_groups(
                                 game, Player[args.side.upper()]
