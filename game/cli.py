@@ -359,10 +359,7 @@ def parse_args() -> argparse.Namespace:
                 squadron = group_actions.add_parser(action)
                 squadron.add_argument("--work-dir", required=True, type=Path)
                 squadron.add_argument("--squadron", required=True)
-                if action == "show":
-                    squadron.add_argument(
-                        "--side", choices=("blue", "red"), default="blue"
-                    )
+                squadron.add_argument("--side", choices=("blue", "red"), default="blue")
                 if action == "configure":
                     squadron.add_argument("--name")
                     squadron.add_argument("--nickname")
@@ -385,6 +382,9 @@ def parse_args() -> argparse.Namespace:
                 relocation = group_actions.add_parser(action)
                 relocation.add_argument("--work-dir", required=True, type=Path)
                 relocation.add_argument("--squadron", required=True)
+                relocation.add_argument(
+                    "--side", choices=("blue", "red"), default="blue"
+                )
                 relocation.add_argument("--invalidate-export", action="store_true")
                 if action == "relocate":
                     relocation.add_argument("--destination", required=True)
@@ -392,9 +392,11 @@ def parse_args() -> argparse.Namespace:
             roster = group_actions.add_parser("pilots")
             roster.add_argument("--work-dir", required=True, type=Path)
             roster.add_argument("--squadron", required=True)
+            roster.add_argument("--side", choices=("blue", "red"), default="blue")
             pilot_update = group_actions.add_parser("pilot-update")
             pilot_update.add_argument("--work-dir", required=True, type=Path)
             pilot_update.add_argument("--squadron", required=True)
+            pilot_update.add_argument("--side", choices=("blue", "red"), default="blue")
             pilot_update.add_argument("--pilot", type=int, required=True)
             pilot_update.add_argument("--name")
             pilot_update.add_argument("--role", choices=("ai", "player"))
@@ -1235,6 +1237,7 @@ def main() -> int:
                             auto_tasks=args.auto_tasks,
                             livery=args.livery,
                             use_livery_set=args.livery_set,
+                            side=Player[args.side.upper()],
                         ),
                         invalidate_export=args.invalidate_export,
                     )
@@ -1249,6 +1252,7 @@ def main() -> int:
                             args.name,
                             args.role == "player" if args.role else None,
                             args.status == "leave" if args.status else None,
+                            side=Player[args.side.upper()],
                         ),
                         invalidate_export=args.invalidate_export,
                     )
@@ -1265,6 +1269,7 @@ def main() -> int:
                             args.squadron,
                             destination,
                             instant=args.action == "relocate" and args.instant,
+                            side=Player[args.side.upper()],
                         ),
                         invalidate_export=args.invalidate_export,
                     )
@@ -1422,7 +1427,7 @@ def main() -> int:
                             )
                         elif args.command == "squadrons" and args.action == "pilots":
                             result = headless_management.squadron_roster(
-                                game, args.squadron
+                                game, args.squadron, side=Player[args.side.upper()]
                             )
                         elif args.command == "transfers":
                             result = {

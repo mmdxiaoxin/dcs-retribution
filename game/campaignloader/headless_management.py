@@ -24,16 +24,22 @@ from game.sim import GameUpdateEvents
 from game.squadrons import Squadron
 from game.squadrons.pilot import Pilot, PilotStatus
 from game.theater import ControlPoint
+from game.theater.player import Player
 from game.transfers import TransferOrder
 
 PurchaseItem = TypeVar("PurchaseItem")
 
 
 def blue_base(game: Game, base_id: str) -> ControlPoint:
-    for base in game.theater.player_points():
+    return base_for(game, Player.BLUE, base_id)
+
+
+def base_for(game: Game, player: Player, base_id: str) -> ControlPoint:
+    for base in game.theater.control_points_for(player):
         if str(base.id) == base_id:
             return base
-    raise ValueError(f"Unknown blue base: {base_id}. Use 'bases list --side blue'.")
+    side = player.name.lower()
+    raise ValueError(f"Unknown {side} base: {base_id}. Use 'bases list --side {side}'.")
 
 
 def repair_runway(game: Game, base_id: str) -> dict:
@@ -170,6 +176,7 @@ def configure_squadron(
     auto_tasks: list[str] | None,
     livery: str | None,
     use_livery_set: bool | None,
+    side: Player = Player.BLUE,
 ) -> dict:
     if all(
         value is None
@@ -184,7 +191,7 @@ def configure_squadron(
         )
     ):
         raise ValueError("Provide at least one squadron setting to change.")
-    squadron = blue_squadron(game, squadron_id)
+    squadron = squadron_for(game.coalition_for(side), squadron_id)
     if name is not None and not name.strip():
         raise ValueError("Squadron name cannot be empty.")
     if max_size is not None and max_size < 1:
@@ -365,13 +372,18 @@ def cancel_transfer(game: Game, index: int) -> dict:
 
 
 def relocate_squadron(
-    game: Game, squadron_id: str, destination_id: str | None, *, instant: bool = False
+    game: Game,
+    squadron_id: str,
+    destination_id: str | None,
+    *,
+    instant: bool = False,
+    side: Player = Player.BLUE,
 ) -> dict:
-    squadron = blue_squadron(game, squadron_id)
+    squadron = squadron_for(game.coalition_for(side), squadron_id)
     if destination_id is None:
         squadron.cancel_relocation()
     else:
-        destination = blue_base(game, destination_id)
+        destination = base_for(game, side, destination_id)
         if instant:
             squadron.relocate_immediately(destination, GameUpdateEvents())
         elif squadron.location == destination:
@@ -421,8 +433,10 @@ def describe_pilot(squadron: Squadron, index: int, pilot: Pilot) -> dict:
     }
 
 
-def squadron_roster(game: Game, squadron_id: str) -> dict:
-    squadron = blue_squadron(game, squadron_id)
+def squadron_roster(
+    game: Game, squadron_id: str, *, side: Player = Player.BLUE
+) -> dict:
+    squadron = squadron_for(game.coalition_for(side), squadron_id)
     return {
         "turn": game.turn,
         "squadron_id": squadron_id,
@@ -440,8 +454,10 @@ def update_pilot(
     name: str | None,
     player: bool | None,
     leave: bool | None,
+    *,
+    side: Player = Player.BLUE,
 ) -> dict:
-    squadron = blue_squadron(game, squadron_id)
+    squadron = squadron_for(game.coalition_for(side), squadron_id)
     pilot = roster_pilot(squadron, index)
     if name is not None:
         if not name.strip():
