@@ -141,6 +141,13 @@ def parse_args() -> argparse.Namespace:
     cancel.add_argument("--work-dir", required=True, type=Path)
     cancel.add_argument("--index", required=True, type=int)
     cancel.add_argument("--invalidate-export", action="store_true")
+    plan = commands.add_parser("plan", help="Check and reschedule the blue tasking order.")
+    plan_actions = plan.add_subparsers(dest="action", required=True)
+    validate = plan_actions.add_parser("validate")
+    validate.add_argument("--work-dir", required=True, type=Path)
+    reschedule = plan_actions.add_parser("reschedule")
+    reschedule.add_argument("--work-dir", required=True, type=Path)
+    reschedule.add_argument("--invalidate-export", action="store_true")
     return parser.parse_args()
 
 
@@ -403,6 +410,11 @@ def main() -> int:
                         ),
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "plan" and args.action == "reschedule":
+                    result = campaign.edit(
+                        headless_management.reschedule_plan,
+                        invalidate_export=args.invalidate_export,
+                    )
                 else:
                     with campaign.inspect() as (game, save, export):
                         queries = {
@@ -426,6 +438,8 @@ def main() -> int:
                                 "turn": game.turn,
                                 "transfers": headless_management.transfers(game),
                             }
+                        elif args.command == "plan":
+                            result = headless_queries.validate_plan(game)
                         else:
                             result = {
                                 "turn": game.turn,

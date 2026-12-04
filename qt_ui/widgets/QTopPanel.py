@@ -12,9 +12,8 @@ from PySide6.QtWidgets import (
 
 import qt_ui.uiconstants as CONST
 from game import Game, persistency
-from game.ato.flightstate import Uninitialized
+from game.ato.launchchecks import flights_missing_pilots, packages_starting_before
 from game.ato.package import Package
-from game.ato.traveltime import TotEstimator
 from game.profiling import logged_duration
 from game.settings.settings import FastForwardStopCondition
 from game.utils import meters
@@ -172,25 +171,12 @@ class QTopPanel(QFrame):
             self.proceedButton.setEnabled(True)
 
     def negative_start_packages(self, now: datetime) -> List[Package]:
-        packages = []
-        for package in self.game_model.ato_model.ato.packages:
-            if not package.flights:
-                continue
-            for flight in package.flights:
-                if isinstance(flight.state, Uninitialized):
-                    flight.state.reinitialize(now)
-                if flight.state.is_waiting_for_start:
-                    startup = flight.flight_plan.startup_time()
-                    if startup < now:
-                        packages.append(package)
-                        break
-        return packages
+        return packages_starting_before(self.game_model.ato_model.ato, now)
 
-    @staticmethod
-    def fix_tots(packages: List[Package]) -> None:
+    def fix_tots(self, packages: List[Package]) -> None:
+        now = self.sim_controller.current_time_in_sim
         for package in packages:
-            estimator = TotEstimator(package)
-            package.time_over_target = estimator.earliest_tot()
+            package.set_tot_asap(now)
 
     def confirm_no_client_launch(self) -> bool:
         result = QMessageBox.question(
@@ -257,17 +243,13 @@ class QTopPanel(QFrame):
         return False
 
     def check_no_missing_pilots(self) -> bool:
-        missing_pilots = []
-        for package in self.game.blue.ato.packages:
-            for flight in package.flights:
-                if flight.missing_pilots > 0:
-                    missing_pilots.append((package, flight))
+        missing_pilots = flights_missing_pilots(self.game.blue.ato)
 
         if not missing_pilots:
             return False
 
         formatted = "<br />".join(
-            [f"{p.primary_task} {p.target}: {f}" for p, f in missing_pilots]
+            [f"{f.package.primary_task} {f.package.target}: {f}" for f in missing_pilots]
         )
         mbox = QMessageBox(
             QMessageBox.Icon.Critical,

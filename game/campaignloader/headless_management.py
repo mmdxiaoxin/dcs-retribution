@@ -3,6 +3,7 @@
 from typing import Any, TypeVar
 
 from game import Game
+from game.ato.launchchecks import packages_starting_before
 from game.dcs.groundunittype import GroundUnitType
 from game.purchaseadapter import (
     AircraftPurchaseAdapter,
@@ -190,4 +191,20 @@ def relocate_squadron(game: Game, squadron_id: str, destination_id: str | None) 
     return {
         "squadron_id": squadron_id,
         "destination_id": str(squadron.destination.id) if squadron.destination else None,
+    }
+
+
+def reschedule_plan(game: Game) -> dict:
+    now = game.conditions.start_time
+    updated = packages_starting_before(game.blue.ato, now)
+    for package in updated:
+        package.set_tot_asap(now)
+    return {
+        "rescheduled": [
+            {
+                "target": package.target.name,
+                "time_over_target": package.time_over_target.isoformat(),
+            }
+            for package in updated
+        ]
     }

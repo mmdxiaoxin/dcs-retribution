@@ -12,6 +12,7 @@ from uuid import uuid4
 from filelock import FileLock
 
 from game import Game, Migrator, persistency
+from game.ato.launchchecks import flights_missing_pilots
 from game.debriefing import Debriefing
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
@@ -33,6 +34,9 @@ def write_save(game: Game, path: Path) -> None:
 def write_export(
     game: Game, directory: Path, mission_name: str, *, minimum_slots: int = 0
 ) -> None:
+    if missing := flights_missing_pilots(game.blue.ato):
+        ids = ", ".join(str(flight.id) for flight in missing)
+        raise ValueError(f"Blue flights are missing pilots: {ids}. Use 'plan validate'.")
     mission_id = str(uuid4())
     simulation = MissionSimulation(game)
     simulation.begin_simulation()

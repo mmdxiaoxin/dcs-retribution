@@ -4,6 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from game import Game
+from game.ato.launchchecks import flights_missing_pilots, packages_starting_before
 from game.settings import Settings
 from game.theater import ControlPoint
 
@@ -114,4 +115,30 @@ def packages(game: Game, side: str) -> list[dict]:
 def settings(game: Game) -> dict:
     return {
         key: Settings.default_json(value) for key, value in asdict(game.settings).items()
+    }
+
+
+def validate_plan(game: Game) -> dict:
+    missing = flights_missing_pilots(game.blue.ato)
+    late = packages_starting_before(game.blue.ato, game.conditions.start_time)
+    clients = sum(
+        flight.client_count
+        for package in game.blue.ato.packages
+        for flight in package.flights
+    )
+    return {
+        "turn": game.turn,
+        "can_export": not missing,
+        "blue_client_slots": clients,
+        "flights_missing_pilots": [
+            {"id": str(flight.id), "missing_pilots": flight.missing_pilots}
+            for flight in missing
+        ],
+        "packages_starting_before_mission": [
+            {
+                "target": package.target.name,
+                "time_over_target": package.time_over_target.isoformat(),
+            }
+            for package in late
+        ],
     }

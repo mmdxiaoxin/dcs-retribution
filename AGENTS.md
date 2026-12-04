@@ -42,6 +42,8 @@ Use `transfers create --work-dir DIR --origin BASE_ID --destination BASE_ID --un
 
 Use `squadrons relocate --work-dir DIR --squadron SQUADRON_ID --destination BASE_ID` to plan a relocation or `squadrons cancel-relocation --work-dir DIR --squadron SQUADRON_ID` to cancel it.
 
+Run `plan validate --work-dir DIR` before exporting. Inspect `can_export`, `blue_client_slots`, and `packages_starting_before_mission` in the output. Blue flights missing pilots prevent a new export. Use `plan reschedule --work-dir DIR` to move early blue packages to the earliest feasible time. If a mission has already been exported, the usual `--invalidate-export` option is required for rescheduling.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
