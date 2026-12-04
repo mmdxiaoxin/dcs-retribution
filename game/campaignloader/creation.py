@@ -6,6 +6,7 @@ from dcs.payloads import PayloadDirectories
 
 from game import Game
 from game.factions import FACTIONS, Faction
+from game.layout import TgoLayout
 from game.settings import Settings
 from game.theater.start_generator import GameGenerator, GeneratorSettings, ModSettings
 
@@ -50,6 +51,7 @@ def create_campaign_game(
     mods: ModSettings | None = None,
     blue_air_wing: Path | None = None,
     red_air_wing: Path | None = None,
+    custom_ground_layouts: dict[str, TgoLayout] | None = None,
 ) -> Game:
     blue_faction = FACTIONS[blue] if isinstance(blue, str) else blue
     red_faction = FACTIONS[red] if isinstance(red, str) else red
@@ -77,6 +79,7 @@ def create_campaign_game(
         ),
         mods if mods is not None else ModSettings(),
         campaign_name=campaign.name,
+        custom_ground_layouts=custom_ground_layouts,
     )
     game = generator.generate()
     if blue_air_wing is not None:

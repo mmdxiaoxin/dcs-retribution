@@ -27,6 +27,7 @@ from game.campaignloader import (
     headless_flights,
     headless_groundobjects,
     headless_groundpurchase,
+    headless_layouts,
     headless_management,
     headless_map,
     headless_payload,
@@ -56,6 +57,7 @@ from game.campaignloader.headless_simulation import (
     cancel_simulated_package,
 )
 from game.factions import FACTIONS
+from game.layout import LayoutLoader
 from game.ground_forces.combat_stance import CombatStance
 from game.settings.preset import write_preset
 from game.sim import MissionSimulation
@@ -94,6 +96,9 @@ def parse_args() -> argparse.Namespace:
         "--settings-preset",
         type=Path,
         help="Use a GUI settings ZIP as the default profile.",
+    )
+    generate.add_argument(
+        "--layouts-dir", type=Path, help="Custom ground layout templates."
     )
     generate.add_argument(
         "--blue-air-wing", type=Path, help="Blue air-wing preset YAML."
@@ -193,6 +198,20 @@ def parse_args() -> argparse.Namespace:
     import_gui.add_argument("--work-dir", required=True, type=Path)
     import_gui.add_argument("--save", required=True, type=Path)
     import_gui.add_argument("--invalidate-export", action="store_true")
+    layouts = commands.add_parser(
+        "layouts", help="Manage campaign ground layout templates."
+    )
+    layout_actions = layouts.add_subparsers(dest="action", required=True)
+    layout_list = layout_actions.add_parser("list")
+    layout_list.add_argument("--work-dir", required=True, type=Path)
+    layout_import = layout_actions.add_parser("import")
+    layout_import.add_argument("--work-dir", required=True, type=Path)
+    layout_source = layout_import.add_mutually_exclusive_group(required=True)
+    layout_source.add_argument("--directory", type=Path)
+    layout_source.add_argument(
+        "--reset", action="store_true", help="Clear custom layouts."
+    )
+    layout_import.add_argument("--invalidate-export", action="store_true")
     export_save = commands.add_parser(
         "export-save", help="Copy the current campaign save."
     )
@@ -788,6 +807,9 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
             else {}
         )
         settings, options = campaign_options(campaign, config, args.settings_preset)
+        layouts = (
+            LayoutLoader.read_directory(args.layouts_dir) if args.layouts_dir else {}
+        )
         game = create_campaign_game(
             campaign,
             blue,
@@ -796,6 +818,7 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
             datetime.combine(start_date, time.min),
             blue_air_wing=args.blue_air_wing,
             red_air_wing=args.red_air_wing,
+            custom_ground_layouts=layouts,
             **options,
         )
         assign_blue_player_slots(game, args.blue_player_slots)
@@ -1004,6 +1027,13 @@ def main() -> int:
                     )
                 elif args.command == "air-wing":
                     result = air_wing_preset(campaign, args)
+                elif args.command == "layouts" and args.action == "import":
+                    result = campaign.edit(
+                        lambda game: headless_layouts.import_layouts(
+                            game, args.directory
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "notes":
                     result = campaign_notes(campaign, args)
                 elif args.command == "finances" and args.cheat_budget is not None:
@@ -1251,6 +1281,8 @@ def main() -> int:
                             result = headless_queries.finances(
                                 game, Player[args.side.upper()]
                             )
+                        elif args.command == "layouts":
+                            result = headless_layouts.list_layouts(game)
                         elif args.command == "stats":
                             result = headless_queries.stats(game)
                         elif args.command == "messages":

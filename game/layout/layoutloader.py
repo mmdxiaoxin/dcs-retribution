@@ -6,7 +6,6 @@ import logging
 import pickle
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
 from pathlib import Path
 from typing import Iterator
 
@@ -43,8 +42,6 @@ LAYOUT_TYPES = {
     GroupRole.DEFENSES: DefensesLayout,
 }
 
-LOCATIONS_TO_CHECK: list[Path] = []
-
 
 class LayoutLoader:
     # Map of all available layouts indexed by name
@@ -55,18 +52,12 @@ class LayoutLoader:
 
     def initialize(self) -> None:
         if not self._layouts:
-            self.initialize_locations_to_check()
             with logged_duration("Loading layouts"):
                 self.load_templates()
 
     @staticmethod
-    def initialize_locations_to_check() -> None:
-        global LOCATIONS_TO_CHECK
-        if not LOCATIONS_TO_CHECK:
-            LOCATIONS_TO_CHECK = [
-                Path(LAYOUT_DIR),
-                persistency.layouts_dir(),
-            ]
+    def layout_directories() -> tuple[Path, Path]:
+        return Path(LAYOUT_DIR), persistency.layouts_dir()
 
     @property
     def layouts(self) -> Iterator[TgoLayout]:
@@ -102,34 +93,99 @@ class LayoutLoader:
     def import_templates(self, source_signature: str | None = None) -> None:
         """This will import all layouts from the template folder
         and dumps them to a pickle"""
-        self._layouts = {}
-        mappings: dict[str, list[LayoutMapping]] = defaultdict(list)
+        locations = self.layout_directories()
         with logged_duration("Parsing mapping yamls"):
-            for path_to_check in LOCATIONS_TO_CHECK:
-                for file in path_to_check.rglob("*.yaml"):
-                    self._process_yaml(file, mappings)
+            mappings = self._read_mappings(locations)
 
-        with logged_duration(f"Parsing all layout miz multithreaded"):
-            with ThreadPoolExecutor() as exe:
-                exe.map(self._load_from_miz, mappings.keys(), mappings.values())
+        self._load_mappings(mappings)
+        logging.info(f"Imported {len(self._layouts)} layouts")
+        self._dump_templates(source_signature or self._layout_source_signature())
 
-        # Sort al the LayoutGroups with the correct index
+    @classmethod
+    def read_directory(cls, directory: Path) -> dict[str, TgoLayout]:
+        directory = directory.resolve()
+        if not directory.is_dir():
+            raise ValueError(f"Layout directory does not exist: {directory}")
+        mappings = cls._read_mappings((directory,), strict=True)
+        if not mappings:
+            raise ValueError(f"No layout YAML files were found in {directory}.")
+        loader = cls()
+        loader._load_mappings(mappings, strict=True)
+        return loader._layouts
+
+    def _load_mappings(
+        self, mappings: dict[Path, list[LayoutMapping]], *, strict: bool = False
+    ) -> None:
+        self._layouts = {}
+        with logged_duration(
+            "Parsing layout mission templates"
+        ), ThreadPoolExecutor() as pool:
+            tasks = {
+                path: pool.submit(self._load_from_miz, path, entries)
+                for path, entries in mappings.items()
+            }
+            for path, task in tasks.items():
+                try:
+                    self._layouts.update(task.result())
+                except Exception as error:
+                    if strict:
+                        raise ValueError(
+                            f"Could not load layout mission {path}: {error}"
+                        ) from error
+                    logging.exception("Could not load layout mission %s", path)
+
         for layout in self._layouts.values():
             layout.groups.sort(key=lambda g: g.group_index)
             for group in layout.groups:
                 group.unit_groups.sort(key=lambda ug: ug.unit_index)
-
-        logging.info(f"Imported {len(self._layouts)} layouts")
-        self._dump_templates(source_signature or self._layout_source_signature())
+        if strict:
+            missing = {
+                mapping.name for entries in mappings.values() for mapping in entries
+            } - self._layouts.keys()
+            if missing:
+                raise ValueError(
+                    f"Layouts with no matching mission groups: {', '.join(sorted(missing))}"
+                )
 
     @staticmethod
-    def _process_yaml(file: Path, mappings: dict[str, list[LayoutMapping]]) -> None:
-        if not file.is_file():
-            raise RuntimeError(f"{file.name} is not a file")
-        with file.open("r", encoding="utf-8") as f:
-            mapping_dict = yaml.safe_load(f)
-        template_map = LayoutMapping.from_dict(mapping_dict, f.name)
-        mappings[template_map.layout_file].append(template_map)
+    def _read_mappings(
+        locations: tuple[Path, ...], *, strict: bool = False
+    ) -> dict[Path, list[LayoutMapping]]:
+        mappings: dict[Path, list[LayoutMapping]] = defaultdict(list)
+        names: set[str] = set()
+        for root in locations:
+            files = sorted((*root.rglob("*.yaml"), *root.rglob("*.yml")))
+            for file in files:
+                try:
+                    data = yaml.safe_load(file.read_text(encoding="utf-8-sig"))
+                    mapping = LayoutMapping.from_dict(data, file.name)
+                    if not mapping.name or not mapping.tasks:
+                        raise ValueError(
+                            "A layout requires a name and at least one task."
+                        )
+                    if strict and mapping.name in names:
+                        raise ValueError(f"Duplicate layout name: {mapping.name}")
+                    miz = Path(mapping.layout_file)
+                    candidates = (file.parent / miz, root / miz, miz)
+                    path = next((path for path in candidates if path.is_file()), None)
+                    if path is None:
+                        raise ValueError(f"Layout mission file not found: {miz}")
+                    names.add(mapping.name)
+                    mappings[path.resolve()].append(mapping)
+                except (
+                    KeyError,
+                    OSError,
+                    RuntimeError,
+                    TypeError,
+                    ValueError,
+                    yaml.YAMLError,
+                ) as error:
+                    if strict:
+                        raise ValueError(
+                            f"Invalid layout mapping {file}: {error}"
+                        ) from error
+                    logging.warning("Skipping layout mapping %s: %s", file, error)
+        return mappings
 
     def _dump_templates(self, source_signature: str) -> None:
         file = persistency.base_path() / LAYOUT_DUMP
@@ -143,12 +199,13 @@ class LayoutLoader:
         Compute a stable signature for all layout source files so cache invalidates
         whenever any layout YAML or MIZ changes.
         """
-        hasher = hashlib.sha256()
+        hasher = hashlib.sha256(b"layout-sources-v2")
         files: list[Path] = []
-        for root in LOCATIONS_TO_CHECK:
+        for root in LayoutLoader.layout_directories():
             if not root.exists():
                 continue
             files.extend(root.rglob("*.yaml"))
+            files.extend(root.rglob("*.yml"))
             files.extend(root.rglob("*.miz"))
 
         for file in sorted((f for f in files if f.is_file()), key=lambda p: str(p)):
@@ -159,15 +216,10 @@ class LayoutLoader:
 
         return hasher.hexdigest()
 
-    def _load_from_miz(self, miz: str, mappings: list[LayoutMapping]) -> None:
-        path = Path(miz)
-        locations_to_check = deepcopy(LOCATIONS_TO_CHECK)
-        while not path.exists() and locations_to_check:
-            path = locations_to_check.pop() / miz
-            miz = path.absolute().as_posix()
-        if not path.exists():
-            logging.warning(f"Layout miz file not found: '{miz}'")
-            return
+    def _load_from_miz(
+        self, miz: Path, mappings: list[LayoutMapping]
+    ) -> dict[str, TgoLayout]:
+        layouts: dict[str, TgoLayout] = {}
         template_position: dict[str, Point] = {}
         temp_mis = dcs.Mission()
         with logged_duration(f"Parsing {miz}"):
@@ -175,7 +227,7 @@ class LayoutLoader:
             # are written to a pickle and can be reloaded from the ui
             # Example the whole routine: 0:00:00.934417,
             # the .load_file() method: 0:00:00.920409
-            temp_mis.load_file(miz)
+            temp_mis.load_file(miz.as_posix())
 
         for mapping in mappings:
             groups_found = False
@@ -210,7 +262,7 @@ class LayoutLoader:
                             f"Incorrect unit_count found in Layout {mapping.name}-{group_mapping.name}"
                         )
 
-                    layout = self._layouts.get(mapping.name, None)
+                    layout = layouts.get(mapping.name)
                     if layout is None:
                         # Create a new template
                         layout = LAYOUT_TYPES[mapping.primary_role](
@@ -218,7 +270,7 @@ class LayoutLoader:
                         )
                         layout.generic = mapping.generic
                         layout.tasks = mapping.tasks
-                        self._layouts[layout.name] = layout
+                        layouts[layout.name] = layout
                     for i, unit in enumerate(dcs_group.units):
                         unit_group = None
                         for _unit_group in layout.all_unit_groups:
@@ -262,6 +314,7 @@ class LayoutLoader:
                     f"Actual group names in mission: {miz_groups}. "
                     f"Fix the mission file by creating groups with the expected names."
                 )
+        return layouts
 
     def by_name(self, name: str) -> TgoLayout:
         self.initialize()

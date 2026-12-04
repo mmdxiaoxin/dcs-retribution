@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+from dataclasses import replace
 from typing import TYPE_CHECKING, Iterator, Optional
 
 from game.armedforces.forcegroup import ForceGroup
@@ -11,15 +12,18 @@ from game.profiling import logged_duration
 
 if TYPE_CHECKING:
     from game.factions.faction import Faction
+    from game.layout import TgoLayout
 
 
 class ArmedForces:
     """Represents all ForceGroups which are available to the faction"""
 
-    def __init__(self, faction: Faction):
+    def __init__(
+        self, faction: Faction, custom_layouts: dict[str, TgoLayout] | None = None
+    ):
         self.forces: list[ForceGroup] = []
         with logged_duration(f"Loading armed forces for {faction.name}"):
-            self._load_forces(faction)
+            self._load_forces(faction, custom_layouts or {})
 
     def add_or_update_force_group(self, new_group: ForceGroup) -> None:
         """Adds or update a forcegroup depending if a forcegroup with the exact same
@@ -33,13 +37,16 @@ class ArmedForces:
         # Add a new force group
         self.forces.append(new_group)
 
-    def _load_forces(self, faction: Faction) -> None:
+    def _load_forces(
+        self, faction: Faction, custom_layouts: dict[str, TgoLayout]
+    ) -> None:
         """Initialize the ArmedForces for the given faction.
         This will create a ForceGroup for each generic Layout and PresetGroup"""
 
         # Generate ForceGroup for all generic layouts by iterating over
         # all layouts which are usable by the given faction.
-        for layout in LAYOUTS.layouts:
+        layouts = {layout.name: layout for layout in LAYOUTS.layouts} | custom_layouts
+        for layout in layouts.values():
             if layout.generic and layout.usable_by_faction(faction):
                 # Creates a faction compatible ForceGroup
                 self.add_or_update_force_group(ForceGroup.for_layout(layout, faction))
@@ -47,7 +54,16 @@ class ArmedForces:
         # Add all preset groups afterwards to prevent them being merged with generics
         for preset_group in faction.preset_groups:
             try:
-                self.forces.append(preset_group.initialize_for_faction(faction))
+                group = replace(
+                    preset_group,
+                    units=list(preset_group.units),
+                    statics=list(preset_group.statics),
+                    layouts=[
+                        layouts.get(layout.name, layout)
+                        for layout in preset_group.layouts
+                    ],
+                )
+                self.forces.append(group.initialize_for_faction(faction))
             except Exception as ex:
                 logging.error(
                     "Skipping unusable preset group '%s' for faction '%s': %s",

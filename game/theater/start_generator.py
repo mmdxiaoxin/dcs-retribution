@@ -4,7 +4,7 @@ import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime, time
-from typing import List, Optional
+from typing import List, Optional, TYPE_CHECKING
 
 import dcs.statics
 from dcs.countries import country_dict
@@ -52,6 +52,9 @@ from ..data.units import UnitClass
 from ..dcs.shipunittype import ShipUnitType
 from ..profiling import logged_duration
 from ..settings import Settings
+
+if TYPE_CHECKING:
+    from game.layout import TgoLayout
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,7 @@ class GameGenerator:
         generator_settings: GeneratorSettings,
         mod_settings: ModSettings,
         campaign_name: Optional[str] = None,
+        custom_ground_layouts: dict[str, TgoLayout] | None = None,
     ) -> None:
         self.player = player
         self.enemy = enemy
@@ -145,6 +149,7 @@ class GameGenerator:
         self.settings = settings
         self.generator_settings = generator_settings
         self.campaign_name = campaign_name
+        self.custom_ground_layouts = custom_ground_layouts
         self.player.apply_mod_settings(mod_settings)
         self.enemy.apply_mod_settings(mod_settings)
 
@@ -164,6 +169,7 @@ class GameGenerator:
                 player_budget=self.generator_settings.player_budget,
                 enemy_budget=self.generator_settings.enemy_budget,
                 campaign_name=self.campaign_name,
+                custom_ground_layouts=self.custom_ground_layouts,
             )
 
             GroundObjectGenerator(game, self.generator_settings).generate()

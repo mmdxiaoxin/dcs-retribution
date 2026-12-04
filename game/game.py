@@ -52,6 +52,7 @@ from .weather.conditions import Conditions
 if TYPE_CHECKING:
     from .ato.airtaaskingorder import AirTaskingOrder
     from .factions.faction import Faction
+    from .layout import TgoLayout
     from .navmesh import NavMesh
     from .sim import GameUpdateEvents
     from .squadrons import AirWing
@@ -112,10 +113,12 @@ class Game:
         player_budget: float,
         enemy_budget: float,
         campaign_name: Optional[str] = None,
+        custom_ground_layouts: dict[str, TgoLayout] | None = None,
     ) -> None:
         self.settings = settings
         self.theater = theater
         self.campaign_name = campaign_name
+        self._custom_ground_layouts = custom_ground_layouts or {}
         self.turn = 0
         # NB: This is the *start* date. It is never updated.
         self.date = date(start_date.year, start_date.month, start_date.day)
@@ -276,6 +279,15 @@ class Game:
 
     def adjust_budget(self, amount: float, player: Player) -> None:
         self.coalition_for(player).adjust_budget(amount)
+
+    @property
+    def custom_ground_layouts(self) -> dict[str, TgoLayout]:
+        return getattr(self, "_custom_ground_layouts", {})
+
+    def set_custom_ground_layouts(self, layouts: dict[str, TgoLayout]) -> None:
+        self._custom_ground_layouts = layouts
+        for coalition in (self.blue, self.red, self.neutral):
+            coalition.rebuild_armed_forces()
 
     def on_load(self, game_still_initializing: bool = False) -> None:
         from .sim import GameUpdateEvents

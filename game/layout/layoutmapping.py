@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional, Type
 
 from dcs.unittype import UnitType as DcsUnitType
@@ -116,7 +117,9 @@ class LayoutMapping:
         description = d["description"] if "description" in d else ""
         generic = d["generic"] if "generic" in d else False
         layout_file = (
-            d["layout_file"] if "layout_file" in d else file_name.replace("yaml", "miz")
+            d["layout_file"]
+            if "layout_file" in d
+            else str(Path(file_name).with_suffix(".miz"))
         )
         tasks = [GroupTask.by_description(task) for task in d["tasks"]]
         return LayoutMapping(

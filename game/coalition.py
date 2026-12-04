@@ -42,7 +42,7 @@ class Coalition:
         self.procurement_requests: OrderedSet[AircraftProcurementRequest] = OrderedSet()
         self.bullseye = Bullseye(self.game.point_in_world(0, 0))
         self.air_wing = AirWing(player, game, self.faction)
-        self.armed_forces = ArmedForces(self.faction)
+        self.rebuild_armed_forces()
         self.transfers = PendingTransfers(game, player)
 
         # Late initialized because the two coalitions in the game are mutually
@@ -62,6 +62,11 @@ class Coalition:
     @property
     def doctrine(self) -> Doctrine:
         return self.faction.doctrine
+
+    def rebuild_armed_forces(self, faction: Faction | None = None) -> None:
+        self.armed_forces = ArmedForces(
+            faction or self.faction, self.game.custom_ground_layouts
+        )
 
     @property
     def coalition_id(self) -> int:

@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
-from game.armedforces.armedforces import ArmedForces
 from game.ato.flight import Flight
 from game.factions import Faction
 from game.server import EventStream
@@ -321,7 +320,7 @@ class AirWingTabs(QTabWidget):
         self.preset_group_updated(f, player=Player.RED)
 
     def preset_group_updated(self, f: Faction, player: Player) -> None:
-        self.game_model.game.coalition_for(player).armed_forces = ArmedForces(f)
+        self.game_model.game.coalition_for(player).rebuild_armed_forces(f)
 
 
 class AirWingDialog(QDialog):
