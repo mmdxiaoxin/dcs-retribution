@@ -2,19 +2,39 @@
 
 from argparse import Namespace
 from math import isfinite
+from pathlib import Path
 from uuid import UUID
 
 from dcs.mapping import LatLng, Point
 
 from game import Game
+from game.server.combat.models import FrozenCombatJs
 from game.server.game.models import GameJs
 from game.theater.controlpoint import ControlPoint
 from game.theater.mapmovement import movable_subject, set_map_destination
 from game.theater.theatergroundobject import TheaterGroundObject
 
+from .headless_simulation import SIMULATION_CHECKPOINT, load_simulation
+
 
 def map_snapshot(game: Game) -> dict:
     return {"turn": game.turn, **GameJs.from_game(game).model_dump(mode="json")}
+
+
+def simulation_map_snapshot(revision: Path) -> dict:
+    checkpoint = revision / SIMULATION_CHECKPOINT
+    if not checkpoint.is_file():
+        raise ValueError("No paused simulation. Use 'simulation start' first.")
+    simulation = load_simulation(checkpoint)
+    game = simulation.game
+    return {
+        **map_snapshot(game),
+        "simulation_time": simulation.time.isoformat(),
+        "combats": [
+            FrozenCombatJs.for_combat(combat, game.theater).model_dump(mode="json")
+            for combat in simulation.aircraft_simulation.combats
+        ],
+    }
 
 
 def map_object(game: Game, args: Namespace) -> ControlPoint | TheaterGroundObject:

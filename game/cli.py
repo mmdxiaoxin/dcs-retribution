@@ -510,7 +510,9 @@ def parse_args() -> argparse.Namespace:
         "map", help="Inspect the campaign map and plan destinations."
     )
     map_actions = map_parser.add_subparsers(dest="action", required=True)
-    map_actions.add_parser("show").add_argument("--work-dir", required=True, type=Path)
+    show_map = map_actions.add_parser("show")
+    show_map.add_argument("--work-dir", required=True, type=Path)
+    show_map.add_argument("--simulation", action="store_true")
     for action in ("in-range", "move", "cancel-travel"):
         destination = map_actions.add_parser(action)
         destination.add_argument("--work-dir", required=True, type=Path)
@@ -1137,7 +1139,11 @@ def main() -> int:
                             result = headless_management.front_lines(game)
                         elif args.command == "map":
                             if args.action == "show":
-                                result = headless_map.map_snapshot(game)
+                                result = (
+                                    headless_map.simulation_map_snapshot(save.parent)
+                                    if args.simulation
+                                    else headless_map.map_snapshot(game)
+                                )
                             else:
                                 result = headless_map.destination_range(game, args)
                         elif args.command == "waypoints":
