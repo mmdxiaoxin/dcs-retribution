@@ -148,6 +148,18 @@ def parse_args() -> argparse.Namespace:
     doctor.add_argument("--results", type=Path)
     status = commands.add_parser("status", help="Show the current campaign and turn.")
     status.add_argument("--work-dir", required=True, type=Path)
+    finance = commands.add_parser(
+        "finances", help="Show the balance and income breakdown."
+    )
+    finance.add_argument("--work-dir", required=True, type=Path)
+    finance.add_argument("--side", choices=("blue", "red"), default="blue")
+    stats = commands.add_parser("stats", help="Show the recorded force counts by turn.")
+    stats.add_argument("--work-dir", required=True, type=Path)
+    messages = commands.add_parser(
+        "messages", help="Show the campaign's information panel."
+    )
+    messages.add_argument("--work-dir", required=True, type=Path)
+    messages.add_argument("--limit", type=int)
     notes = commands.add_parser("notes", help="Read or edit campaign kneeboard notes.")
     note_actions = notes.add_subparsers(dest="action", required=True)
     for action in ("show", "set", "clear"):
@@ -1002,6 +1014,14 @@ def main() -> int:
                         }
                         if args.command == "status":
                             result = headless_queries.status(game, save, export)
+                        elif args.command == "finances":
+                            result = headless_queries.finances(
+                                game, Player[args.side.upper()]
+                            )
+                        elif args.command == "stats":
+                            result = headless_queries.stats(game)
+                        elif args.command == "messages":
+                            result = headless_queries.messages(game, args.limit)
                         elif (
                             args.command == "settings"
                             and args.action == "export-preset"

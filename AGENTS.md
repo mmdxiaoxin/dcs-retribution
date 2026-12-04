@@ -28,6 +28,8 @@ The CLI writes one JSON object to stdout on success and diagnostics to stderr. C
 
 ## Inspecting the current turn
 
+Use `finances --work-dir DIR --side blue|red` for the current balance and the income contributed by bases and buildings. Use `stats --work-dir DIR` for the aircraft and vehicle counts recorded for the GUI charts. Use `messages --work-dir DIR` to inspect the latest campaign information entries first, with optional `--limit N`.
+
 Use `notes show --work-dir DIR` to read the campaign's pilot kneeboard notes. Use `notes set --work-dir DIR --file NOTES.txt` with a UTF-8 text file, or `--text TEXT`. Use `notes clear --work-dir DIR` to remove them. Export again to include the updated notes in player kneeboards.
 
 ```powershell

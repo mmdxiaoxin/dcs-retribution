@@ -5,8 +5,10 @@ from pathlib import Path
 
 from game import Game
 from game.ato.launchchecks import flights_missing_pilots, packages_starting_before
+from game.income import Income
 from game.settings import Settings
 from game.theater import ControlPoint
+from game.theater.player import Player
 
 
 def inventory(base: ControlPoint) -> dict[str, int]:
@@ -43,6 +45,71 @@ def status(game: Game, save: Path, export: dict | None) -> dict:
     }
 
 
+def finances(game: Game, side: Player) -> dict:
+    income = Income(game, side)
+    return {
+        "turn": game.turn,
+        "side": side.name.lower(),
+        "budget": game.coalition_for(side).budget,
+        "income_per_turn": income.total,
+        "multiplier": income.multiplier,
+        "income_from_bases": income.from_bases,
+        "income_from_buildings": income.total_buildings,
+        "bases": [
+            {"id": str(base.id), "name": base.name, "income": base.income_per_turn}
+            for base in sorted(
+                income.control_points, key=lambda base: -base.income_per_turn
+            )
+        ],
+        "buildings": [
+            {**asdict(building), "income": building.income}
+            for building in sorted(
+                income.buildings, key=lambda building: -building.income
+            )
+        ],
+    }
+
+
+def stats(game: Game) -> dict:
+    return {
+        "turn": game.turn,
+        "history": [
+            {
+                "turn": turn,
+                "blue": {
+                    "aircraft": entry.allied_units.aircraft_count,
+                    "vehicles": entry.allied_units.vehicles_count,
+                },
+                "red": {
+                    "aircraft": entry.enemy_units.aircraft_count,
+                    "vehicles": entry.enemy_units.vehicles_count,
+                },
+            }
+            for turn, entry in enumerate(game.game_stats.data_per_turn)
+        ],
+    }
+
+
+def messages(game: Game, limit: int | None) -> dict:
+    if limit is not None and limit < 1:
+        raise ValueError("The message limit must be positive.")
+    newest = list(reversed(game.informations))
+    return {
+        "turn": game.turn,
+        "messages": [
+            {
+                "turn": item.turn,
+                "title": item.title,
+                "text": item.text,
+                "timestamp": (
+                    item.timestamp.isoformat() if item.timestamp is not None else None
+                ),
+            }
+            for item in newest[:limit]
+        ],
+    }
+
+
 def bases(game: Game, side: str) -> list[dict]:
     return [
         {
@@ -73,7 +140,9 @@ def squadrons(game: Game, side: str) -> list[dict]:
             "flyable": squadron.aircraft.flyable,
             "base_id": str(squadron.location.id),
             "base": squadron.location.name,
-            "destination_id": str(squadron.destination.id) if squadron.destination else None,
+            "destination_id": (
+                str(squadron.destination.id) if squadron.destination else None
+            ),
             "owned_aircraft": squadron.owned_aircraft,
             "untasked_aircraft": squadron.untasked_aircraft,
             "pending_deliveries": squadron.pending_deliveries,
@@ -105,7 +174,8 @@ def packages(game: Game, side: str) -> list[dict]:
                     "player_slots": flight.client_count,
                     "missing_pilots": flight.missing_pilots,
                     "pilots": [
-                        pilot.name if pilot else None for pilot in flight.roster.iter_pilots()
+                        pilot.name if pilot else None
+                        for pilot in flight.roster.iter_pilots()
                     ],
                 }
                 for flight in package.flights
@@ -119,7 +189,8 @@ def packages(game: Game, side: str) -> list[dict]:
 
 def settings(game: Game) -> dict:
     return {
-        key: Settings.default_json(value) for key, value in asdict(game.settings).items()
+        key: Settings.default_json(value)
+        for key, value in asdict(game.settings).items()
     }
 
 
