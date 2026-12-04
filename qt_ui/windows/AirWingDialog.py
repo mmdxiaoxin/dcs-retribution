@@ -290,7 +290,7 @@ class AirWingTabs(QTabWidget):
             show_jtac=True,
             show_doctrine=True,
         )
-        qfu_ownfor.preset_groups_changed.connect(self.preset_group_updated_ownfor)
+        qfu_ownfor.equipment_changed.connect(self.faction_equipment_updated_ownfor)
         self.addTab(
             qfu_ownfor,
             "Faction OWNFOR",
@@ -301,7 +301,7 @@ class AirWingTabs(QTabWidget):
             show_jtac=True,
             show_doctrine=True,
         )
-        qfu_opfor.preset_groups_changed.connect(self.preset_group_updated_opfor)
+        qfu_opfor.equipment_changed.connect(self.faction_equipment_updated_opfor)
         self.addTab(
             qfu_opfor,
             "Faction OPFOR",
@@ -313,13 +313,13 @@ class AirWingTabs(QTabWidget):
         EventStream.put_nowait(events)
         self.game_model.ato_model.on_sim_update(events)
 
-    def preset_group_updated_ownfor(self, f: Faction) -> None:
-        self.preset_group_updated(f, player=Player.BLUE)
+    def faction_equipment_updated_ownfor(self, f: Faction) -> None:
+        self.faction_equipment_updated(f, player=Player.BLUE)
 
-    def preset_group_updated_opfor(self, f: Faction) -> None:
-        self.preset_group_updated(f, player=Player.RED)
+    def faction_equipment_updated_opfor(self, f: Faction) -> None:
+        self.faction_equipment_updated(f, player=Player.RED)
 
-    def preset_group_updated(self, f: Faction, player: Player) -> None:
+    def faction_equipment_updated(self, f: Faction, player: Player) -> None:
         self.game_model.game.coalition_for(player).rebuild_armed_forces(f)
 
 

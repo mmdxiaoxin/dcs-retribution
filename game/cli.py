@@ -44,6 +44,7 @@ from game.campaignloader.campaign import Campaign
 from game.campaignloader.campaignairwingconfig import DEFAULT_SQUADRON_SIZE
 from game.campaignloader.creation import create_campaign_game
 from game.campaignloader.faction_preset import (
+    campaign_equipment_options,
     edit_campaign_faction,
     edit_faction,
     resolve_faction,
@@ -64,6 +65,7 @@ from game.campaignloader.headless_simulation import (
     cancel_simulated_package,
 )
 from game.factions import FACTIONS
+from game.factions.equipment import EQUIPMENT_CATEGORIES
 from game.layout import LayoutLoader
 from game.ground_forces.combat_stance import CombatStance
 from game.settings.preset import write_preset
@@ -102,14 +104,26 @@ def parse_args() -> argparse.Namespace:
             faction.add_argument(
                 "--file", type=Path, required=True, help="Output JSON."
             )
-    for action in ("campaign-show", "campaign-edit"):
+    for action in ("campaign-show", "campaign-edit", "campaign-equipment"):
         faction = faction_actions.add_parser(action)
         faction.add_argument("--work-dir", required=True, type=Path)
         faction.add_argument("--side", choices=("blue", "red"), default="blue")
         if action == "campaign-edit":
             faction.add_argument("--doctrine", help="Doctrine name from campaign-show.")
             faction.add_argument("--jtac", action=argparse.BooleanOptionalAction)
+            faction.add_argument(
+                "--add-equipment",
+                nargs=2,
+                metavar=("CATEGORY", "VARIANT"),
+                action="append",
+                default=[],
+                help="Add a faction unit. Repeatable.",
+            )
             faction.add_argument("--invalidate-export", action="store_true")
+        if action == "campaign-equipment":
+            faction.add_argument(
+                "--category", choices=EQUIPMENT_CATEGORIES, required=True
+            )
     generate = commands.add_parser(
         "generate", help="Create a save and first-turn .miz."
     )
@@ -1086,7 +1100,11 @@ def main() -> int:
                 elif args.command == "factions" and args.action == "campaign-edit":
                     result = campaign.edit(
                         lambda game: edit_campaign_faction(
-                            game, Player[args.side.upper()], args.doctrine, args.jtac
+                            game,
+                            Player[args.side.upper()],
+                            args.doctrine,
+                            args.jtac,
+                            args.add_equipment,
                         ),
                         invalidate_export=args.invalidate_export,
                     )
@@ -1358,9 +1376,13 @@ def main() -> int:
                         elif args.command == "layouts":
                             result = headless_layouts.list_layouts(game)
                         elif args.command == "factions":
-                            result = show_campaign_faction(
-                                game, Player[args.side.upper()]
-                            )
+                            side = Player[args.side.upper()]
+                            if args.action == "campaign-equipment":
+                                result = campaign_equipment_options(
+                                    game, side, args.category
+                                )
+                            else:
+                                result = show_campaign_faction(game, side)
                         elif args.command == "force-groups":
                             result = headless_forcegroups.list_force_groups(
                                 game, Player[args.side.upper()]

@@ -6,6 +6,7 @@ from game import Game
 from game.armedforces.forcegroup import ForceGroup
 from game.data.doctrine import ALL_DOCTRINES
 from game.factions import FACTIONS, Faction, FactionLoader
+from game.factions.equipment import add_equipment, equipment_options
 from game.theater.player import Player
 
 
@@ -19,11 +20,16 @@ def show_campaign_faction(game: Game, side: Player) -> dict:
 
 
 def edit_campaign_faction(
-    game: Game, side: Player, doctrine: str | None, has_jtac: bool | None
+    game: Game,
+    side: Player,
+    doctrine: str | None,
+    has_jtac: bool | None,
+    equipment: list[tuple[str, str]],
 ) -> dict:
-    if doctrine is None and has_jtac is None:
-        raise ValueError("Specify --doctrine, --jtac or --no-jtac.")
-    faction = game.coalition_for(side).faction
+    if doctrine is None and has_jtac is None and not equipment:
+        raise ValueError("Specify --doctrine, --jtac, --no-jtac or --add-equipment.")
+    coalition = game.coalition_for(side)
+    faction = coalition.faction
     if doctrine is not None:
         matching = next(
             (option for option in ALL_DOCTRINES if option.name == doctrine), None
@@ -33,7 +39,24 @@ def edit_campaign_faction(
         faction.doctrine = matching
     if has_jtac is not None:
         faction.has_jtac = has_jtac
+    for category, variant_id in equipment:
+        add_equipment(faction, category, variant_id)
+    if equipment:
+        coalition.rebuild_armed_forces()
     return show_campaign_faction(game, side)
+
+
+def campaign_equipment_options(game: Game, side: Player, category: str) -> dict:
+    faction = game.coalition_for(side).faction
+    return {
+        "turn": game.turn,
+        "side": side.name.lower(),
+        "category": category,
+        "options": [
+            {"variant_id": unit.variant_id, "name": unit.display_name}
+            for unit in equipment_options(faction, category)
+        ],
+    }
 
 
 def resolve_faction(

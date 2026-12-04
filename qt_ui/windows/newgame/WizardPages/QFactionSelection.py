@@ -2,7 +2,7 @@ from __future__ import unicode_literals
 
 import json
 from copy import deepcopy
-from typing import Union, Callable, Set, Optional, List
+from typing import Union, Callable, Optional
 
 from PySide6 import QtWidgets, QtGui
 from PySide6.QtCore import Qt, Signal
@@ -24,20 +24,20 @@ from PySide6.QtWidgets import (
 
 from game import persistency
 from game.armedforces.forcegroup import ForceGroup
-from game.ato import FlightType
 from game.campaignloader import Campaign
 from game.data.doctrine import ALL_DOCTRINES
-from game.dcs.aircrafttype import AircraftType
-from game.dcs.groundunittype import GroundUnitType
-from game.dcs.shipunittype import ShipUnitType
-from game.dcs.unittype import UnitType
 from game.factions import Faction, FACTIONS
+from game.factions.equipment import (
+    AIRCRAFT_CATEGORIES,
+    add_equipment,
+    equipment_options,
+)
 from qt_ui.uiconstants import EVENT_ICONS
 from qt_ui.windows.newgame.jinja_env import jinja_env
 
 
 class QFactionUnits(QScrollArea):
-    preset_groups_changed = Signal(Faction)
+    equipment_changed = Signal(Faction)
 
     def __init__(
         self,
@@ -97,128 +97,31 @@ class QFactionUnits(QScrollArea):
             grid.addWidget(self.doctrine_combo, counter, 1)
             counter += 2
 
-        self.add_ac_combo = QComboBox()
-        hbox = self._create_aircraft_combobox(
-            self.add_ac_combo,
-            lambda: self._on_add_ac(self.faction.aircraft, self.add_ac_combo),
-            self._aircraft_predicate,
-        )
-        grid.addWidget(QLabel("<strong>Aircraft:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.aircraft, counter, grid, hbox)
+        self.equipment_combos: dict[str, QComboBox] = {}
+        for category, label in (
+            ("aircraft", "Aircraft"),
+            ("awacs", "AWACS"),
+            ("tankers", "Tankers"),
+            ("frontline_units", "Frontline vehicles"),
+            ("artillery_units", "Artillery units"),
+            ("logistics_units", "Logistics units"),
+            ("infantry_units", "Infantry units"),
+        ):
+            counter = self._add_equipment_controls(grid, counter, category, label)
 
-        self.add_awacs_combo = QComboBox()
-        hbox = self._create_aircraft_combobox(
-            self.add_awacs_combo,
-            lambda: self._on_add_ac(self.faction.awacs, self.add_awacs_combo),
-            self._awacs_predicate,
-        )
-        grid.addWidget(QLabel("<strong>AWACS:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.awacs, counter, grid, hbox)
-
-        self.add_tanker_combo = QComboBox()
-        hbox = self._create_aircraft_combobox(
-            self.add_tanker_combo,
-            lambda: self._on_add_ac(self.faction.tankers, self.add_tanker_combo),
-            self._tanker_predicate,
-        )
-        grid.addWidget(QLabel("<strong>Tankers:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.tankers, counter, grid, hbox)
-
-        self.add_frontline_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_frontline_combo,
-            lambda: self._on_add_unit(
-                self.faction.frontline_units, self.add_frontline_combo
-            ),
-            self.faction.frontline_units,
-            ["Frontline vehicles"],
-        )
-        grid.addWidget(QLabel("<strong>Frontlines vehicles:</strong>"), counter, 0)
-        counter = self._add_checkboxes(
-            self.faction.frontline_units, counter, grid, hbox
-        )
-
-        self.add_artillery_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_artillery_combo,
-            lambda: self._on_add_unit(
-                self.faction.artillery_units, self.add_artillery_combo
-            ),
-            self.faction.artillery_units,
-            ["Artillery"],
-        )
-        grid.addWidget(QLabel("<strong>Artillery units:</strong>"), counter, 0)
-        counter = self._add_checkboxes(
-            self.faction.artillery_units, counter, grid, hbox
-        )
-
-        self.add_logistics_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_logistics_combo,
-            lambda: self._on_add_unit(
-                self.faction.logistics_units, self.add_logistics_combo
-            ),
-            self.faction.logistics_units,
-            ["Logistics"],
-        )
-        grid.addWidget(QLabel("<strong>Logistics units:</strong>"), counter, 0)
-        counter = self._add_checkboxes(
-            self.faction.logistics_units, counter, grid, hbox
-        )
-
-        self.add_infantry_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_infantry_combo,
-            lambda: self._on_add_unit(
-                self.faction.infantry_units, self.add_infantry_combo
-            ),
-            self.faction.infantry_units,
-            ["Infantry"],
-        )
-        grid.addWidget(QLabel("<strong>Infantry units:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.infantry_units, counter, grid, hbox)
-
-        self.add_preset_group_combo = QComboBox()
+        preset_combo = QComboBox()
         hbox = self._create_preset_group_combobox(
-            self.add_preset_group_combo,
-            lambda: self._on_add_preset_group(
-                self.faction.preset_groups, self.add_preset_group_combo
-            ),
+            preset_combo, lambda: self._on_add_preset_group(preset_combo)
         )
         grid.addWidget(QLabel("<strong>Preset groups:</strong>"), counter, 0)
         counter = self._add_checkboxes(self.faction.preset_groups, counter, grid, hbox)
 
-        self.add_air_defense_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_air_defense_combo,
-            lambda: self._on_add_unit(
-                self.faction.air_defense_units, self.add_air_defense_combo
-            ),
-            self.faction.air_defense_units,
-            ["EarlyWarningRadar", "AAA", "SHORAD"],
-        )
-        grid.addWidget(QLabel("<strong>Air defenses:</strong>"), counter, 0)
-        counter = self._add_checkboxes(
-            self.faction.air_defense_units, counter, grid, hbox
-        )
-
-        self.add_naval_combo = QComboBox()
-        hbox = self._create_naval_combobox(
-            self.add_naval_combo,
-            lambda: self._on_add_unit(self.faction.naval_units, self.add_naval_combo),
-        )
-        grid.addWidget(QLabel("<strong>Naval units:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.naval_units, counter, grid, hbox)
-
-        self.add_missile_combo = QComboBox()
-        hbox = self._create_unit_combobox(
-            self.add_missile_combo,
-            lambda: self._on_add_unit(self.faction.missiles, self.add_missile_combo),
-            self.faction.missiles,
-            ["Missile"],
-        )
-        grid.addWidget(QLabel("<strong>Missile units:</strong>"), counter, 0)
-        counter = self._add_checkboxes(self.faction.missiles, counter, grid, hbox)
+        for category, label in (
+            ("air_defense_units", "Air defenses"),
+            ("naval_units", "Naval units"),
+            ("missiles", "Missile units"),
+        ):
+            counter = self._add_equipment_controls(grid, counter, category, label)
 
         if show_jtac:
             grid.addWidget(QLabel("<strong>JTAC</strong>"), counter, 0)
@@ -243,62 +146,23 @@ class QFactionUnits(QScrollArea):
     def _set_doctrine(self, _: int) -> None:
         self.faction.doctrine = self.doctrine_combo.currentData()
 
-    def _aircraft_predicate(self, ac: AircraftType):
-        if (
-            FlightType.AEWC not in ac.task_priorities
-            and FlightType.REFUELING not in ac.task_priorities
-        ):
-            self.add_ac_combo.addItem(ac.display_name, ac)
-
-    def _awacs_predicate(self, ac: AircraftType):
-        if FlightType.AEWC in ac.task_priorities:
-            self.add_awacs_combo.addItem(ac.display_name, ac)
-
-    def _tanker_predicate(self, ac: AircraftType):
-        if FlightType.REFUELING in ac.task_priorities:
-            self.add_tanker_combo.addItem(ac.display_name, ac)
-
-    def _create_aircraft_combobox(
-        self, cb: QComboBox, callback: Callable, predicate: Callable
-    ):
-        for ac_dcs in sorted(AircraftType.each_dcs_type(), key=lambda x: x.id):
-            for ac in AircraftType.for_dcs_type(ac_dcs):
-                if (
-                    ac in self.faction.aircraft
-                    or ac in self.faction.awacs
-                    or ac in self.faction.tankers
-                ):
-                    continue
-                predicate(ac)
-        hbox = self._format(cb, callback)
-        return hbox
-
-    def _create_unit_combobox(
-        self, cb: QComboBox, callback: Callable, units: Set[GroundUnitType], type: list
-    ):
-        for dcs_unit in sorted(GroundUnitType.each_dcs_type(), key=lambda x: x.id):
-            if dcs_unit not in self.faction.country.vehicles:
-                continue
-            for unit in GroundUnitType.for_dcs_type(dcs_unit):
-                if unit in units:
-                    continue
-                if "Frontline vehicles" in type:
-                    cb.addItem(unit.variant_id, unit)
-                elif unit.unit_class.value in type:
-                    cb.addItem(unit.variant_id, unit)
-                else:
-                    continue
-        hbox = self._format(cb, callback)
-        return hbox
-
-    def _create_naval_combobox(self, cb: QComboBox, callback: Callable):
-        for ship_dcs in sorted(ShipUnitType.each_dcs_type(), key=lambda x: x.id):
-            for ship in ShipUnitType.for_dcs_type(ship_dcs):
-                if ship in self.faction.naval_units:
-                    continue
-                cb.addItem(ship.variant_id, ship)
-        hbox = self._format(cb, callback)
-        return hbox
+    def _add_equipment_controls(
+        self, grid: QGridLayout, counter: int, category: str, label: str
+    ) -> int:
+        combo = QComboBox()
+        self.equipment_combos[category] = combo
+        for unit in equipment_options(self.faction, category):
+            text = (
+                unit.display_name
+                if category in AIRCRAFT_CATEGORIES
+                else unit.variant_id
+            )
+            combo.addItem(text, unit.variant_id)
+        hbox = self._format(combo, lambda: self._on_add_equipment(category, combo))
+        grid.addWidget(QLabel(f"<strong>{label}:</strong>"), counter, 0)
+        return self._add_checkboxes(
+            getattr(self.faction, category), counter, grid, hbox
+        )
 
     def _create_preset_group_combobox(self, cb: QComboBox, callback: Callable):
         preset_group_names = {pg.name for pg in self.faction.preset_groups}
@@ -309,27 +173,15 @@ class QFactionUnits(QScrollArea):
         hbox = self._format(cb, callback)
         return hbox
 
-    def _on_add_unit(self, units: Set[UnitType], cb: QComboBox):
-        units.add(cb.currentData())
-        if self.faction.__dict__.get("accessible_units"):
-            # invalidate the cached property
-            del self.faction.__dict__["accessible_units"]
+    def _on_add_equipment(self, category: str, combo: QComboBox) -> None:
+        add_equipment(self.faction, category, combo.currentData())
         self.updateFaction(self.faction)
+        self.equipment_changed.emit(self.faction)
 
-    def _on_add_ac(self, aircraft: Set[AircraftType], cb: QComboBox):
-        aircraft.add(cb.currentData())
-        if self.faction.__dict__.get("all_aircrafts"):
-            # invalidate the cached property
-            del self.faction.__dict__["all_aircrafts"]
+    def _on_add_preset_group(self, combo: QComboBox) -> None:
+        self.faction.set_preset_group(combo.currentData())
         self.updateFaction(self.faction)
-
-    def _on_add_preset_group(self, groups: List[ForceGroup], cb: QComboBox):
-        groups.append(cb.currentData())
-        if self.faction.__dict__.get("accessible_units"):
-            # invalidate the cached property
-            del self.faction.__dict__["accessible_units"]
-        self.updateFaction(self.faction)
-        self.preset_groups_changed.emit(self.faction)
+        self.equipment_changed.emit(self.faction)
 
     def updateFaction(self, faction: Faction):
         self.faction = faction

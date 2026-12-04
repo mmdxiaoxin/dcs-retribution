@@ -30,9 +30,22 @@ from dcs.ships import (
 from dcs.vehicles import Armor, Unarmed, Infantry, Artillery
 
 from game.factions.faction import Faction
+from game.factions.equipment import add_equipment, equipment_options
 
 THIS_DIR = Path(__file__).parent
 RESOURCES_DIR = THIS_DIR / "resources"
+
+
+def test_adding_faction_equipment_refreshes_available_ground_units():
+    faction = Faction.from_dict({"name": "Test faction", "country": "USA"})
+    assert faction.accessible_units == []
+    unit = next(equipment_options(faction, "frontline_units"))
+
+    add_equipment(faction, "frontline_units", unit.variant_id)
+
+    assert faction.accessible_units == [unit]
+    with pytest.raises(ValueError, match="unavailable"):
+        add_equipment(faction, "frontline_units", unit.variant_id)
 
 
 def test_faction_preset_preserves_building_set_and_carrier_names():
