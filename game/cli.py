@@ -41,6 +41,7 @@ from game.campaignloader.headless import (
 )
 from game.campaignloader.headless_settings import apply_settings
 from game.factions import FACTIONS
+from game.ground_forces.combat_stance import CombatStance
 from game.theater import OffMapSpawn
 from game.theater.controlpoint import ParkingType
 from pydcs_extensions import load_mods
@@ -352,6 +353,21 @@ def parse_args() -> argparse.Namespace:
     reschedule = plan_actions.add_parser("reschedule")
     reschedule.add_argument("--work-dir", required=True, type=Path)
     reschedule.add_argument("--invalidate-export", action="store_true")
+    frontlines = commands.add_parser(
+        "frontlines", help="Manage campaign front-line stances."
+    )
+    frontline_actions = frontlines.add_subparsers(dest="action", required=True)
+    frontline_actions.add_parser("list").add_argument(
+        "--work-dir", required=True, type=Path
+    )
+    set_stance = frontline_actions.add_parser("set-stance")
+    set_stance.add_argument("--work-dir", required=True, type=Path)
+    set_stance.add_argument("--base", required=True)
+    set_stance.add_argument("--opponent", required=True)
+    set_stance.add_argument(
+        "--stance", choices=[stance.name for stance in CombatStance], required=True
+    )
+    set_stance.add_argument("--invalidate-export", action="store_true")
     map_parser = commands.add_parser(
         "map", help="Inspect the campaign map and plan destinations."
     )
@@ -743,6 +759,13 @@ def main() -> int:
                         headless_management.reschedule_plan,
                         invalidate_export=args.invalidate_export,
                     )
+                elif args.command == "frontlines" and args.action == "set-stance":
+                    result = campaign.edit(
+                        lambda game: headless_management.set_front_line_stance(
+                            game, args.base, args.opponent, CombatStance[args.stance]
+                        ),
+                        invalidate_export=args.invalidate_export,
+                    )
                 elif args.command == "map" and args.action in ("move", "cancel-travel"):
                     result = campaign.edit(
                         lambda game: headless_map.edit_destination(game, args),
@@ -815,6 +838,8 @@ def main() -> int:
                                 result = headless_flights.target_catalog(game)
                             else:
                                 result = headless_queries.validate_plan(game)
+                        elif args.command == "frontlines":
+                            result = headless_management.front_lines(game)
                         elif args.command == "map":
                             if args.action == "show":
                                 result = headless_map.map_snapshot(game)

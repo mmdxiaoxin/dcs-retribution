@@ -7,6 +7,7 @@ from game.ato.flighttype import FlightType
 from game.ato.launchchecks import packages_starting_before
 from game.config import RUNWAY_REPAIR_COST
 from game.dcs.groundunittype import GroundUnitType
+from game.ground_forces.combat_stance import CombatStance
 from game.procurement import order_blue_runway_repair
 from game.purchaseadapter import (
     AircraftPurchaseAdapter,
@@ -37,6 +38,44 @@ def repair_runway(game: Game, base_id: str) -> dict:
         "budget": game.blue.budget,
         "repair_turns_remaining": base.runway_status.repair_turns_remaining,
     }
+
+
+def describe_front_line(base: ControlPoint, opponent: ControlPoint) -> dict:
+    return {
+        "base_id": str(base.id),
+        "base": base.name,
+        "opponent_id": str(opponent.id),
+        "opponent": opponent.name,
+        "active": base.front_line_active_with(opponent),
+        "stance": base.combat_stance_against(opponent).name,
+    }
+
+
+def front_lines(game: Game) -> dict:
+    return {
+        "front_lines": [
+            describe_front_line(base, opponent)
+            for base in game.theater.player_points()
+            for opponent in base.connected_points
+            if opponent.captured.is_red
+        ],
+        "stances": [stance.name for stance in CombatStance],
+    }
+
+
+def set_front_line_stance(
+    game: Game, base_id: str, opponent_id: str, stance: CombatStance
+) -> dict:
+    base = blue_base(game, base_id)
+    opponent = next(
+        (cp for cp in base.connected_points if str(cp.id) == opponent_id), None
+    )
+    if opponent is None:
+        raise ValueError(
+            f"Unknown connected opponent: {opponent_id}. Use 'frontlines list'."
+        )
+    base.set_blue_combat_stance(opponent, stance)
+    return describe_front_line(base, opponent)
 
 
 def blue_squadron(game: Game, squadron_id: str) -> Squadron:

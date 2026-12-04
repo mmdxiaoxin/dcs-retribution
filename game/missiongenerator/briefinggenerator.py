@@ -42,7 +42,7 @@ class FrontLineInfo:
         self.advantage: bool = (
             self.player_base.base.total_armor > self.enemy_base.base.total_armor
         )
-        self.stance: CombatStance = self.player_base.stances[self.enemy_base.id]
+        self.stance = self.player_base.combat_stance_against(self.enemy_base)
         self.combat_stances = CombatStance
 
 

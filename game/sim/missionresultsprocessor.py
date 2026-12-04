@@ -237,7 +237,8 @@ class MissionResultsProcessor:
 
                 ratio = (1.0 + enemy_casualties) / (1.0 + ally_casualties)
 
-                player_aggresive = cp.stances[enemy_cp.id] in [
+                stance = cp.combat_stance_against(enemy_cp)
+                player_aggresive = stance in [
                     CombatStance.AGGRESSIVE,
                     CombatStance.ELIMINATION,
                     CombatStance.BREAKTHROUGH,
@@ -251,14 +252,14 @@ class MissionResultsProcessor:
                     player_won = True
                     delta = STRONG_DEFEAT_INFLUENCE
                     status_msg = f"No enemy units alive at {cp.name}-{enemy_cp.name} frontline.  Allied ground forces win a strong victory."
-                elif cp.stances[enemy_cp.id] == CombatStance.RETREAT:
+                elif stance == CombatStance.RETREAT:
                     player_won = False
                     delta = STRONG_DEFEAT_INFLUENCE
                     status_msg = f"Allied forces are retreating along the {cp.name}-{enemy_cp.name} frontline, suffering a strong defeat."
                 else:
                     if enemy_casualties > ally_casualties:
                         player_won = True
-                        if cp.stances[enemy_cp.id] == CombatStance.BREAKTHROUGH:
+                        if stance == CombatStance.BREAKTHROUGH:
                             delta = STRONG_DEFEAT_INFLUENCE
                             status_msg = f"Allied forces break through the {cp.name}-{enemy_cp.name} frontline, winning a strong victory"
                         else:
@@ -290,7 +291,7 @@ class MissionResultsProcessor:
                         else:
                             # But if the enemy is not outnumbered, we lose
                             player_won = False
-                            if cp.stances[enemy_cp.id] == CombatStance.BREAKTHROUGH:
+                            if stance == CombatStance.BREAKTHROUGH:
                                 delta = STRONG_DEFEAT_INFLUENCE
                                 status_msg = f"Allied casualties outnumber enemy casualties along the {cp.name}-{enemy_cp.name} frontline.  Allied forces have overextended themselves, suffering a major defeat."
                             else:
@@ -298,7 +299,7 @@ class MissionResultsProcessor:
                                 status_msg = f"Allied casualties outnumber enemy casualties along the {cp.name}-{enemy_cp.name} frontline.  Allied forces suffer a defeat."
 
                     # No progress with defensive strategies
-                    if player_won and cp.stances[enemy_cp.id] in [
+                    if player_won and stance in [
                         CombatStance.DEFENSIVE,
                         CombatStance.AMBUSH,
                     ]:

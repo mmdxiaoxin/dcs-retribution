@@ -563,6 +563,18 @@ class ControlPoint(MissionTarget, SidcDescribable, ABC):
     def front_line_with(self, other: ControlPoint) -> FrontLine:
         return self.front_lines[other]
 
+    def combat_stance_against(self, other: ControlPoint) -> CombatStance:
+        return self.stances.get(other.id, CombatStance.DEFENSIVE)
+
+    def set_blue_combat_stance(
+        self, other: ControlPoint, stance: CombatStance
+    ) -> None:
+        if not self.captured.is_blue or not other.captured.is_red:
+            raise ValueError("Select a blue base and an opposing red base.")
+        if other not in self.connected_points:
+            raise ValueError(f"{other.name} is not connected to {self.name}.")
+        self.stances[other.id] = stance
+
     @property
     def captured(self) -> Player:
         return self.coalition.player

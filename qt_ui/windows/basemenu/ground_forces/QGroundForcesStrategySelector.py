@@ -9,16 +9,13 @@ class QGroundForcesStrategySelector(QComboBox):
         self.cp = cp
         self.enemy_cp = enemy_cp
 
-        if enemy_cp.id not in self.cp.stances:
-            self.cp.stances[enemy_cp.id] = CombatStance.DEFENSIVE
-
+        current = self.cp.combat_stance_against(enemy_cp)
         for i, stance in enumerate(CombatStance):
             self.addItem(stance.name, userData=stance)
-            if self.cp.stances[enemy_cp.id] == stance:
+            if current == stance:
                 self.setCurrentIndex(i)
 
         self.currentTextChanged.connect(self.on_change)
 
     def on_change(self):
-        print(self.currentData())
-        self.cp.stances[self.enemy_cp.id] = self.currentData()
+        self.cp.set_blue_combat_stance(self.enemy_cp, self.currentData())
