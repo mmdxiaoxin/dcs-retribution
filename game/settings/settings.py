@@ -1534,10 +1534,11 @@ class Settings:
                 # the load and later the settings UI via text_for_value.
                 restored = Settings._restore_enum(value, type(default))
                 state[key] = restored if restored is not None else default
-            elif isinstance(default, timedelta) and isinstance(value, int):
-                state[key] = timedelta(minutes=value)
-            elif isinstance(value, dict):
-                state[key] = s.obj_hook(value)
+            elif isinstance(default, timedelta):
+                if isinstance(value, dict) and set(value) == {"timedelta"}:
+                    value = value["timedelta"]
+                if isinstance(value, (int, float)):
+                    state[key] = timedelta(minutes=value)
         return state
 
     @staticmethod
@@ -1546,23 +1547,12 @@ class Settings:
         longer maps to one (stale, renamed, or a legacy non-enum value)."""
         if isinstance(value, enum_cls):
             return value
-        # Accept the JSON form {"Enum": "EnumName.MEMBER"} and the bare
-        # "EnumName.MEMBER" string; ignore anything that does not eval to a
-        # member of this field's enum.
-        expr: Optional[str] = None
         if isinstance(value, dict):
-            inner = value.get("Enum")
-            if isinstance(inner, str):
-                expr = inner
-        elif isinstance(value, str):
-            expr = value
-        if expr is not None:
-            try:
-                restored = eval(expr)
-            except Exception:
-                return None
-            if isinstance(restored, enum_cls):
-                return restored
+            value = value.get("Enum")
+        if isinstance(value, str):
+            for name, member in enum_cls.__members__.items():
+                if value in (str(member), f"{enum_cls.__name__}.{name}"):
+                    return member
         return None
 
     @staticmethod
@@ -1621,6 +1611,8 @@ class Settings:
         """Coerce a serialized legacy value to a StartType member, or None."""
         if isinstance(value, StartType):
             return value
+        if isinstance(value, dict):
+            value = value.get("Enum")
         if isinstance(value, str):
             name = value.rsplit(".", 1)[-1]
             for member in StartType:
@@ -1672,12 +1664,3 @@ class Settings:
         elif isinstance(obj, timedelta):
             return {"timedelta": round(obj.seconds / 60)}
         return obj
-
-    @staticmethod
-    def obj_hook(obj: Any) -> Any:
-        if (value := obj.get("Enum")) is not None:
-            return eval(value)
-        elif (value := obj.get("timedelta")) is not None:
-            return timedelta(minutes=value)
-        else:
-            return obj

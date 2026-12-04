@@ -3,6 +3,7 @@
 from dataclasses import fields
 from datetime import timedelta
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 from game import Game
@@ -17,6 +18,7 @@ from game.settings import (
     Settings,
 )
 from game.settings.optiondescription import SETTING_DESCRIPTION_KEY
+from game.settings.preset import read_preset
 from game.sim import GameUpdateEvents
 
 
@@ -104,3 +106,20 @@ def apply_settings(game: Game, values: Any) -> dict:
             name: Settings.default_json(getattr(game.settings, name)) for name in values
         }
     }
+
+
+def import_settings_preset(game: Game, path: Path) -> dict:
+    state = read_preset(path)
+    settings = game.settings
+    expensive_before = {
+        field.name: getattr(settings, field.name)
+        for field in fields(settings)
+        if (description := field.metadata.get(SETTING_DESCRIPTION_KEY))
+        and description.causes_expensive_game_update
+    }
+    settings.__setstate__(state)
+    if any(
+        getattr(settings, name) != value for name, value in expensive_before.items()
+    ):
+        game.compute_threat_zones(GameUpdateEvents())
+    return {"preset": str(path.resolve())}

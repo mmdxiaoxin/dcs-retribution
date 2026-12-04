@@ -3,18 +3,24 @@
 import logging
 from dataclasses import fields
 from datetime import time
+from pathlib import Path
 
 from game.settings import Settings
+from game.settings.preset import read_preset
 from game.theater.start_generator import ModSettings
 
 from .campaign import Campaign
 from .headless_settings import apply_options
 
 
-def campaign_options(campaign: Campaign, config: object) -> tuple[Settings, dict]:
+def campaign_options(
+    campaign: Campaign, config: object, preset: Path | None = None
+) -> tuple[Settings, dict]:
     if not isinstance(config, dict) or config.keys() - {"settings", "generator", "mods"}:
         raise ValueError("Campaign config must be a JSON object with settings, generator, or mods.")
     settings = Settings()
+    if preset is not None:
+        settings.__setstate__(read_preset(preset))
     for name, value in campaign.settings.items():
         try:
             apply_options(settings, {name: value})

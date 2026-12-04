@@ -39,9 +39,10 @@ from game.campaignloader.headless import (
     write_export,
     write_save,
 )
-from game.campaignloader.headless_settings import apply_settings
+from game.campaignloader.headless_settings import apply_settings, import_settings_preset
 from game.factions import FACTIONS
 from game.ground_forces.combat_stance import CombatStance
+from game.settings.preset import write_preset
 from game.theater import OffMapSpawn
 from game.theater.controlpoint import ParkingType
 from pydcs_extensions import load_mods
@@ -57,6 +58,11 @@ def parse_args() -> argparse.Namespace:
     generate.add_argument("--campaign", required=True, type=Path, help="Campaign file.")
     generate.add_argument(
         "--config", type=Path, help="Optional JSON campaign configuration."
+    )
+    generate.add_argument(
+        "--settings-preset",
+        type=Path,
+        help="Use a GUI settings ZIP as the default profile.",
     )
     generate.add_argument(
         "--blue", help="Override the campaign's recommended blue faction."
@@ -304,7 +310,9 @@ def parse_args() -> argparse.Namespace:
             source.add_argument("--reset", action="store_true")
         else:
             options.add_argument("--file", type=Path)
-    settings = commands.add_parser("settings", help="Inspect campaign settings.")
+    settings = commands.add_parser(
+        "settings", help="Inspect or edit campaign settings."
+    )
     actions = settings.add_subparsers(dest="action", required=True)
     show = actions.add_parser("show")
     show.add_argument("--work-dir", required=True, type=Path)
@@ -314,6 +322,12 @@ def parse_args() -> argparse.Namespace:
     settings_apply.add_argument("--work-dir", required=True, type=Path)
     settings_apply.add_argument("--file", required=True, type=Path)
     settings_apply.add_argument("--invalidate-export", action="store_true")
+    for action in ("export-preset", "import-preset"):
+        preset = actions.add_parser(action)
+        preset.add_argument("--work-dir", required=True, type=Path)
+        preset.add_argument("--file", required=True, type=Path)
+        if action == "import-preset":
+            preset.add_argument("--invalidate-export", action="store_true")
     procurement = commands.add_parser("procure", help="Manage blue coalition orders.")
     procurement_actions = procurement.add_subparsers(dest="action", required=True)
     procure_list = procurement_actions.add_parser("list")
@@ -544,7 +558,7 @@ def generate(args: argparse.Namespace) -> dict[str, object]:
             if args.config
             else {}
         )
-        settings, options = campaign_options(campaign, config)
+        settings, options = campaign_options(campaign, config, args.settings_preset)
         game = create_campaign_game(
             campaign,
             blue,
@@ -671,6 +685,11 @@ def main() -> int:
                     result = campaign.skip_turn(
                         invalidate_export=args.invalidate_export,
                         expect_turn=args.expect_turn,
+                    )
+                elif args.command == "settings" and args.action == "import-preset":
+                    result = campaign.edit(
+                        lambda game: import_settings_preset(game, args.file),
+                        invalidate_export=args.invalidate_export,
                     )
                 elif args.command == "settings" and args.action == "apply":
                     values = json.loads(args.file.read_text(encoding="utf-8-sig"))
@@ -815,6 +834,15 @@ def main() -> int:
                         }
                         if args.command == "status":
                             result = headless_queries.status(game, save, export)
+                        elif (
+                            args.command == "settings"
+                            and args.action == "export-preset"
+                        ):
+                            write_preset(args.file, game.settings)
+                            result = {
+                                "preset": str(args.file.resolve()),
+                                "turn": game.turn,
+                            }
                         elif args.command == "settings":
                             result = {
                                 "turn": game.turn,

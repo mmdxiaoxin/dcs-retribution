@@ -1,7 +1,6 @@
-import json
 import logging
 import textwrap
-import zipfile
+from pathlib import Path
 from typing import Callable, Optional, Dict
 
 from PySide6 import QtWidgets
@@ -16,6 +15,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QLabel,
     QListView,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -39,6 +39,7 @@ from game.settings import (
     Settings,
 )
 from game.settings.ISettingsContainer import SettingsContainer
+from game.settings.preset import read_preset, write_preset
 from game.sim import GameUpdateEvents
 from pydcs_extensions import BanditClouds
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
@@ -552,61 +553,38 @@ class QSettingsWidget(QtWidgets.QWizardPage, SettingsContainer):
         sd = settings_dir()
         fd = QFileDialog(caption="Load Settings", directory=str(sd), filter="*.zip")
         if fd.exec_():
-            zipfilename = fd.selectedFiles()[0]
-            with zipfile.ZipFile(zipfilename, "r") as zf:
-                filename = zipfilename.split("/")[-1].replace(".zip", ".json")
-                settings = json.loads(
-                    zf.read(filename).decode("utf-8"),
-                    object_hook=self.settings.obj_hook,
-                )
-                self.settings.__setstate__(settings)
-                self.update_from_settings()
+            try:
+                self.settings.__setstate__(read_preset(Path(fd.selectedFiles()[0])))
+            except (OSError, RuntimeError, ValueError) as exc:
+                QMessageBox.critical(self, "Cannot load settings", str(exc))
+                return
+            self.update_from_settings()
 
     def save_settings(self):
         sd = settings_dir()
         fd = QFileDialog(caption="Save Settings", directory=str(sd), filter="*.zip")
         fd.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         if fd.exec_():
-            zipfilename = fd.selectedFiles()[0]
-            with zipfile.ZipFile(zipfilename, "w", zipfile.ZIP_DEFLATED) as zf:
-                filename = zipfilename.split("/")[-1].replace(".zip", ".json")
-                zf.writestr(
-                    filename,
-                    json.dumps(
-                        self.settings.__dict__,
-                        indent=2,
-                        default=self.settings.default_json,
-                    ),
-                    zipfile.ZIP_DEFLATED,
-                )
+            path = Path(fd.selectedFiles()[0])
+            if not path.suffix:
+                path = path.with_suffix(".zip")
+            try:
+                write_preset(path, self.settings, overwrite=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                QMessageBox.critical(self, "Cannot save settings", str(exc))
 
     def load_default_settings(self):
         sd = settings_dir()
         default_zip_path = sd / "Default.zip"
         if default_zip_path.exists():
-            with zipfile.ZipFile(default_zip_path, "r") as zf:
-                filename = [n for n in zf.namelist() if n.lower() == "default.json"]
-                if filename:
-                    filename = filename[0]
-                    settings_data = json.loads(
-                        zf.read(filename).decode("utf-8"),
-                        object_hook=self.settings.obj_hook,
-                    )
-                    self.settings.__setstate__(settings_data)
+            try:
+                self.settings.__setstate__(read_preset(default_zip_path))
+            except (OSError, RuntimeError, ValueError) as exc:
+                logging.warning("Could not load the default settings: %s", exc)
         else:
             if self.settings is None:
                 default_settings = Settings()
             else:
                 default_settings = self.settings
-            with zipfile.ZipFile(default_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                filename = "Default.json"
-                zf.writestr(
-                    filename,
-                    json.dumps(
-                        default_settings.__dict__,
-                        indent=2,
-                        default=default_settings.default_json,
-                    ),
-                    zipfile.ZIP_DEFLATED,
-                )
+            write_preset(default_zip_path, default_settings)
             self.settings.__setstate__(default_settings.__dict__)
