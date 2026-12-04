@@ -73,6 +73,12 @@ def parse_args() -> argparse.Namespace:
     apply.add_argument(
         "--results", required=True, type=Path, help="DCS state JSON file."
     )
+    import_save = commands.add_parser("import-save", help="Import a local campaign save.")
+    import_save.add_argument("--work-dir", required=True, type=Path)
+    import_save.add_argument("--save", required=True, type=Path)
+    export_save = commands.add_parser("export-save", help="Copy the current campaign save.")
+    export_save.add_argument("--work-dir", required=True, type=Path)
+    export_save.add_argument("--save", required=True, type=Path)
     status = commands.add_parser("status", help="Show the current campaign and turn.")
     status.add_argument("--work-dir", required=True, type=Path)
     for name in ("bases", "squadrons", "packages"):
@@ -290,9 +296,13 @@ def main() -> int:
                 result = catalog()
             elif args.command == "generate":
                 result = generate(args)
+            elif args.command == "import-save":
+                result = HeadlessCampaign.import_save(args.work_dir, args.save)
             else:
                 campaign = HeadlessCampaign(args.work_dir)
-                if args.command == "export-mission":
+                if args.command == "export-save":
+                    result = campaign.export_save(args.save)
+                elif args.command == "export-mission":
                     result = campaign.export_mission()
                 elif args.command == "apply-results":
                     result = campaign.apply_results(args.results)

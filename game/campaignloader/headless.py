@@ -2,6 +2,7 @@
 
 import json
 import pickle
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 from filelock import FileLock
 
-from game import Game, persistency
+from game import Game, Migrator, persistency
 from game.debriefing import Debriefing
 from game.sim import GameUpdateEvents, MissionSimulation
 from game.sim.missionresultsprocessor import MissionResultsProcessor
@@ -79,11 +80,36 @@ class HeadlessCampaign:
         self.directory = work_dir.resolve()
         self.initial_turn = self.directory / "output"
         self.turns = self.directory / "turns"
-        if not (self.initial_turn / "mission.json").is_file():
+        if not (self.initial_turn / "campaign.retribution").is_file():
             raise ValueError(
-                f"No headless campaign found in {self.directory}. Run generate first."
+                f"No campaign found in {self.directory}. Run generate or import-save first."
             )
         self.lock = FileLock(self.directory / ".campaign.lock", timeout=0)
+
+    @classmethod
+    def import_save(cls, work_dir: Path, source: Path) -> dict:
+        directory = work_dir.resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        if any(directory.iterdir()):
+            raise ValueError(f"Work directory must be empty: {directory}")
+        if source.suffix.lower() not in (".retribution", ".liberation"):
+            raise ValueError("Expected a local .retribution or .liberation save.")
+
+        with TemporaryDirectory(prefix=".import-", dir=directory) as staging:
+            staging_dir = Path(staging)
+            prepare_profile(staging_dir / "profile")
+            game = persistency.load_game(str(source.resolve()))
+            if game is None:
+                raise ValueError(f"Could not load campaign save: {source}")
+            Migrator(game, is_liberation=source.suffix.lower() == ".liberation")
+            artifacts = staging_dir / "output"
+            artifacts.mkdir()
+            write_save(game, artifacts / "campaign.retribution")
+            artifacts.rename(directory / "output")
+        return {
+            "turn": game.turn,
+            "save": str(directory / "output" / "campaign.retribution"),
+        }
 
     def settled_turns(self) -> list[Path]:
         return sorted(
@@ -91,13 +117,18 @@ class HeadlessCampaign:
             key=lambda path: int(path.name),
         )
 
+    def export_directory(self, turn: Path) -> Path:
+        if turn == self.initial_turn and (turn / "mission.json").is_file():
+            return turn
+        return turn / "export"
+
     @contextmanager
     def inspect(self) -> Iterator[tuple[Game, Path, dict | None]]:
         with self.lock, TemporaryDirectory(prefix="retribution-inspect-") as profile:
             prepare_profile(Path(profile))
             turns = self.settled_turns()
             current_turn = turns[-1] if turns else self.initial_turn
-            export = current_turn / "export" if turns else self.initial_turn
+            export = self.export_directory(current_turn)
             save = current_turn / "campaign.retribution"
             game = persistency.load_game(str(save))
             if game is None:
@@ -105,13 +136,26 @@ class HeadlessCampaign:
             mission = read_export(export) if (export / "mission.json").is_file() else None
             yield game, save, mission
 
+    def export_save(self, destination: Path) -> dict:
+        destination = destination.resolve()
+        if destination.suffix.lower() != ".retribution":
+            raise ValueError("The output file must end in .retribution.")
+        with self.inspect() as (game, source, _):
+            with source.open("rb") as source_file:
+                target_file = destination.open("xb")
+                try:
+                    with target_file:
+                        shutil.copyfileobj(source_file, target_file)
+                except OSError:
+                    destination.unlink(missing_ok=True)
+                    raise
+        return {"turn": game.turn, "save": str(destination)}
+
     def export_mission(self) -> dict:
         with self.lock:
             turns = self.settled_turns()
-            if not turns:
-                return read_export(self.initial_turn)
-            current_turn = turns[-1]
-            export = current_turn / "export"
+            current_turn = turns[-1] if turns else self.initial_turn
+            export = self.export_directory(current_turn)
             if export.exists():
                 return read_export(export)
 
@@ -146,7 +190,7 @@ class HeadlessCampaign:
                 if receipt["mission_id"] == mission_id:
                     raise ValueError(f"Results for mission {mission_id} were already applied.")
 
-            export = turns[-1] / "export" if turns else self.initial_turn
+            export = self.export_directory(turns[-1] if turns else self.initial_turn)
             if not export.is_dir():
                 raise ValueError(
                     "Run export-mission for the current turn before applying results."

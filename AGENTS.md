@@ -32,6 +32,8 @@ python -m game.cli settings show --work-dir build/headless-demo-001
 
 Use the base, squadron, and flight IDs from the JSON when referring to those objects. Package indexes refer to the listed coalition's current order. The queries load the current campaign save and leave its contents intact.
 
+Use `import-save --work-dir DIR --save FILE` to start an empty workspace from an existing local `.retribution` or `.liberation` save. Import only saves you trust. Use `export-save --work-dir DIR --save FILE.retribution` to write a copy of the current turn to a new file. Use `export-mission` after import to create a matching mission ID and snapshot for that turn.
+
 ## Settling results and exporting the next turn
 
 Keep using the same `--work-dir`. Run the exported `.miz` in DCS and take the result JSON written when that mission ends. It must contain `mission_ended: true` and the `mission_id` that the CLI embedded in the `.miz`. Use a workspace created with the current `generate` command so the first mission has its matching snapshot and ID.
