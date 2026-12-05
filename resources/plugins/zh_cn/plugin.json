@@ -1,0 +1,13 @@
+{
+    "nameInUI": "Simplified Chinese mission menus",
+    "descriptionInUI": "Translate supported F10 mission menus and messages into Simplified Chinese. Unrecognized text remains in its original language.",
+    "defaultValue": true,
+    "specificOptions": [],
+    "scriptsWorkOrders": [
+        {
+            "file": "zh_cn.lua",
+            "mnemonic": "mission_zh_cn"
+        }
+    ],
+    "configurationWorkOrders": []
+}

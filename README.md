@@ -84,6 +84,9 @@ Tutorials, contributors and developer's guides are available in the project's
 (Some historical information is also availabe on
 [Liberation's Wiki](https://github.com/dcs-liberation/dcs_liberation/wiki/))
 
+[简体中文任务菜单说明](docs/game/mission-chinese.md) describes the optional
+Simplified Chinese translation of supported in-mission menus and messages.
+
 ## Special Thanks
 
 First, a big thanks to shdwp, for starting the original DCS Liberation project. 
